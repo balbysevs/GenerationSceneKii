@@ -36,14 +36,22 @@ dotnet run --project src/RadarPlacement.Console --configuration Release --no-bui
 
 В Visual Studio выберите `RadarPlacement.Console` запускаемым проектом.
 
+## Архитектура
+
+`src/RadarPlacement.Console` содержит точку входа и сборку зависимостей.
+Фичи находятся в `features/{scenes,settings,placement,results}` и разделены на
+`transport`, `service`, `repository`. Независимое вычислительное ядро находится
+в `features/placement/core`. Общие адаптеры — в `shared`.
+[Границы слоёв и правила расширения](docs/backend/architecture.md).
+
 ## С чего начать изучение
 
-1. `src/RadarPlacement.Core/Models/Scene2D.cs` — состав и проверка сцены.
-2. `src/RadarPlacement.Core/Configuration/` — настройки радаров и точности.
-3. `src/RadarPlacement.Core/RadarPlacementSolver2D.cs` — полный порядок расчёта.
-4. `src/RadarPlacement.Core/Geometry/Visibility2D.cs` — круг действия и тени от помех.
-5. `src/RadarPlacement.Core/Optimization/MaximumCoverageSearch.cs` — точный поиск.
-6. `src/RadarPlacement.Core/Results/` — результат и карта для последующей отрисовки.
+1. `features/placement/core/Models/Scene2D.cs` — состав и проверка сцены.
+2. `features/placement/core/Configuration/` — настройки радаров и точности.
+3. `features/placement/core/RadarPlacementSolver2D.cs` — полный порядок расчёта.
+4. `features/placement/core/Geometry/Visibility2D.cs` — круг действия и тени от помех.
+5. `features/placement/core/Optimization/MaximumCoverageSearch.cs` — точный поиск.
+6. `features/placement/core/Results/` — результат и карта для последующей отрисовки.
 
 В исходниках есть русские XML-комментарии `summary`, пояснения формул и нетривиальных
 шагов. Сборка также создаёт `RadarPlacement.Core.xml` рядом с DLL, чтобы описания API
@@ -59,6 +67,7 @@ dotnet build RadarPlacement.Core.slnx --configuration Release --disable-build-se
 dotnet run --project tests/RadarPlacement.Core.Checks --configuration Release --no-build
 dotnet run --project tests/RadarPlacement.Serialization.Checks --configuration Release --no-build
 dotnet run --project tests/RadarPlacement.Console.Checks --configuration Release --no-build
+dotnet run --project tests/RadarPlacement.Services.Checks --configuration Release --no-build
 ```
 
 `--disable-build-servers -m:1` запускает сборку без фоновых серверов, в одном процессе
@@ -70,11 +79,13 @@ MSBuild; в текущем окружении этот вариант прошё
 сцены, сверяемые с независимым полным перебором. Обычный `dotnet test` эти проверки не запускает.
 Отдельный проект `RadarPlacement.Serialization.Checks` содержит 25 сценариев JSON,
 включая проверку файла, созданного настоящим экспортёром первой команды.
-`RadarPlacement.Console.Checks` добавляет 18 сценариев меню, расчёта и сохранения,
-включая запуск настоящего процесса консоли. Всего — 63 сценария в трёх проектах проверок.
+`RadarPlacement.Console.Checks` добавляет 24 сценария меню, расчёта, сохранения и DI,
+включая запуск настоящего процесса консоли и меню с подменяемыми сервисами.
+Ещё 8 сценариев проверяют сервисы, внедрение ядра и архитектурные границы.
+Всего — 77 сценариев в четырёх проектах проверок.
 
 Решение можно открыть в Visual Studio с поддержкой .NET 10 и формата `.slnx`.
-Сам проект библиотеки находится в `src/RadarPlacement.Core/RadarPlacement.Core.csproj`.
+Сам проект библиотеки находится в `features/placement/core/RadarPlacement.Core.csproj`.
 
 ## Пример использования из другого C#-проекта
 

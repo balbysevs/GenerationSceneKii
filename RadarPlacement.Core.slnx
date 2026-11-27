@@ -1,12 +1,16 @@
 <Solution>
   <Folder Name="/src/">
-    <Project Path="src/RadarPlacement.Core/RadarPlacement.Core.csproj" />
-    <Project Path="src/RadarPlacement.Serialization/RadarPlacement.Serialization.csproj" />
     <Project Path="src/RadarPlacement.Console/RadarPlacement.Console.csproj" />
+  </Folder>
+  <Folder Name="/features/">
+    <Project Path="features/placement/core/RadarPlacement.Core.csproj" />
+    <Project Path="features/RadarPlacement.Services.csproj" />
+    <Project Path="features/RadarPlacement.Serialization.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/RadarPlacement.Core.Checks/RadarPlacement.Core.Checks.csproj" />
     <Project Path="tests/RadarPlacement.Serialization.Checks/RadarPlacement.Serialization.Checks.csproj" />
     <Project Path="tests/RadarPlacement.Console.Checks/RadarPlacement.Console.Checks.csproj" />
+    <Project Path="tests/RadarPlacement.Services.Checks/RadarPlacement.Services.Checks.csproj" />
   </Folder>
 </Solution>

@@ -9,7 +9,8 @@
     <RootNamespace>RadarPlacement.ConsoleApp</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../RadarPlacement.Serialization/RadarPlacement.Serialization.csproj" />
+    <ProjectReference Include="../../features/RadarPlacement.Serialization.csproj" />
+    <Compile Include="../../features/*/transport/**/*.cs;../../shared/transport/**/*.cs" />
     <InternalsVisibleTo Include="RadarPlacement.Console.Checks" />
     <Content Include="../../examples/scene-2d.json" Link="Demo/scene-2d.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../examples/solver-settings-2d.json" Link="Demo/solver-settings-2d.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

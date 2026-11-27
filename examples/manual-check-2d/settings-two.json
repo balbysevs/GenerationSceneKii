@@ -1,0 +1,7 @@
+{
+  "schemaVersion": "1.0",
+  "mode": "2D",
+  "radarCount": 2,
+  "radius": 3000,
+  "discretization": { "candidateStep": 1000, "coverageStep": 1000 }
+}

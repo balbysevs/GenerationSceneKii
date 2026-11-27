@@ -243,19 +243,17 @@ dotnet run --project src/RadarPlacement.Console --configuration Release --no-bui
 | Файл | Ответственность |
 | --- | --- |
 | `Program.cs` | Кодировка, запуск и обработчик Ctrl+C |
-| `ConsoleApplication.cs` | Главное меню, загрузка, выбор и удаление сцен из списка |
-| `ConsoleApplication.Settings.cs` | Редактирование настроек и управление сохранением |
-| `ConsoleApplication.Calculations.cs` | Запуск ядра, автоматический экспорт и просмотр |
-| `ConsoleApplication.Screen.cs` | Постоянная сводка из актуального состояния сеанса |
-| `ConsoleUi.cs` | Общие правила ввода, числа, пути и завершение по EOF |
-| `ConsoleUi.Screen.cs` | Смена экранов, страницы, строка ввода и обновление прогресса |
-| `ConsoleTerminal.cs` | Отрисовка изменившихся строк и чтение клавиш Windows-консоли |
-| `ApplicationSession.cs` | Очередь сцен и результаты текущего сеанса |
-| `OperationCancellation.cs` | Жизненный цикл отмены отдельной операции |
-| `ProgressDisplay.cs` | Отображение прогресса без засорения окна сообщениями |
+| `shared/transport/console/ConsoleApplication.cs` | Навигация между фичами |
+| `features/scenes/transport/SceneTransport.cs` | Диалог загрузки и выбора сцен |
+| `features/settings/transport/SettingsTransport.cs` | Диалог настроек |
+| `features/placement/transport/PlacementTransport.cs` | Запуск расчёта и отображение его событий |
+| `features/results/transport/ResultTransport.cs` | Просмотр и экспорт |
+| `features/scenes/service/ApplicationSession.cs` | Состояние сеанса и готовые результаты |
+| `shared/transport/console/OperationCancellation.cs` | Отмена отдельной операции |
+| `shared/transport/console/ProgressDisplay.cs` | Отображение прогресса |
 
 В коде оставлены русские summary и комментарии к сохранению состояния и отмене.
-Отдельный `RadarPlacement.Console.Checks` проверяет 22 сценария с реальными
+Отдельный `RadarPlacement.Console.Checks` проверяет 24 сценария, включая DI и работу с реальными
 библиотеками, включая полный диалог в отдельно запущенном процессе.
 В проверках отмены сигнал передаётся тому же контроллеру, что используется обработчиком
 Ctrl+C; сама клавиатура Windows этими автоматическими сценариями не эмулируется.

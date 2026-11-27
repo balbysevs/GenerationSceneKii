@@ -7,6 +7,6 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../src/RadarPlacement.Core/RadarPlacement.Core.csproj" />
+    <ProjectReference Include="../../features/placement/core/RadarPlacement.Core.csproj" />
   </ItemGroup>
 </Project>

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="570" viewBox="0 0 760 570" role="img" aria-labelledby="title desc">
+  <title id="title">Учебная сцена 4000 на 4000 метров</title>
+  <desc id="desc">Сетка четыре на четыре. КИИ от 1000,1000 до 2000,2000. Помеха от 2400,1100 до 2600,1900. Пять позиций A B C D E. Центры ячеек 6 и 7 исключены. Из E закрыта ячейка 8.</desc>
+  <rect width="760" height="570" fill="#ffffff"/>
+  <g font-family="Arial, sans-serif" fill="#172033" font-size="15">
+    <text x="50" y="28" font-size="20">Сцена 4 × 4 км • координаты в метрах</text>
+    <rect x="50" y="50" width="400" height="400" fill="#f4f7fa" stroke="#344155" stroke-width="2"/>
+    <rect x="350" y="250" width="100" height="100" fill="#ffe9c8"/>
+    <rect x="150" y="250" width="100" height="100" fill="#e9ddfa" stroke="#76529e" stroke-width="2"/>
+    <rect x="290" y="260" width="20" height="80" fill="#697583" stroke="#263445"/>
+    <g stroke="#bbc4ce" stroke-width="1"><path d="M150 50V450 M250 50V450 M350 50V450 M50 150H450 M50 250H450 M50 350H450" fill="none"/></g>
+    <g text-anchor="middle" fill="#48596b">
+      <text x="100" y="405">1</text><text x="200" y="405">2</text><text x="300" y="405">3</text><text x="400" y="405">4</text>
+      <text x="100" y="305">5</text><text x="200" y="330">6 ×</text><text x="325" y="305">7 ×</text><text x="400" y="305">8</text>
+      <text x="100" y="205">9</text><text x="200" y="205">10</text><text x="300" y="205">11</text><text x="400" y="205">12</text>
+      <text x="100" y="105">13</text><text x="200" y="105">14</text><text x="300" y="105">15</text><text x="400" y="105">16</text>
+    </g>
+    <g fill="#172033"><circle cx="150" cy="350" r="4"/><circle cx="250" cy="350" r="4"/><circle cx="250" cy="250" r="4"/><circle cx="150" cy="250" r="4"/><circle cx="200" cy="300" r="4"/></g>
+    <g font-weight="bold"><text x="133" y="370">A</text><text x="255" y="370">B</text><text x="255" y="241">C</text><text x="133" y="241">D</text><text x="205" y="290">E</text></g>
+    <path d="M200 300H400" stroke="#b94d24" stroke-dasharray="5 4" fill="none"/>
+    <g text-anchor="middle"><text x="50" y="475">0</text><text x="150" y="475">1000</text><text x="250" y="475">2000</text><text x="350" y="475">3000</text><text x="450" y="475">4000</text></g>
+    <g text-anchor="end"><text x="44" y="455">0</text><text x="44" y="355">1000</text><text x="44" y="255">2000</text><text x="44" y="155">3000</text><text x="44" y="55">4000</text></g>
+    <text x="480" y="100">Фиолетовый — КИИ</text><text x="480" y="130">Серый — помеха</text><text x="480" y="160">× — исключён центр</text>
+    <text x="50" y="515">Из E видны все свободные центры, кроме № 8.</text>
+    <text x="50" y="545">Номера обозначают центры ячеек. A–E — позиции радаров.</text>
+  </g>
+</svg>

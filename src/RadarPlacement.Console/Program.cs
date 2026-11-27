@@ -28,7 +28,7 @@ public static class Program
             ? new ConsoleTerminal() : null;
         try
         {
-            var app = new ConsoleApplication(System.Console.In, System.Console.Out,
+            var app = Bootstrap.CreateApplication(System.Console.In, System.Console.Out,
                 Directory.GetCurrentDirectory(), Path.Combine(AppContext.BaseDirectory, "Demo"), cancellation, terminal);
             return await app.RunAsync(args);
         }
