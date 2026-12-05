@@ -25,39 +25,42 @@ public partial class OsmImportViewModel : ViewModelBase
     private OsmImportDocument? _document;
     public event Action<ISceneSource>? SceneReady;
 
-    [ObservableProperty] public partial string OverpassEndpoint { get; set; } = OverpassDataProvider.DefaultEndpoint.ToString();
-    [ObservableProperty] public partial decimal? Latitude { get; set; } = 57.6261m;
-    [ObservableProperty] public partial decimal? Longitude { get; set; } = 39.8845m;
-    [ObservableProperty] public partial decimal? AreaLength { get; set; } = 1000m;
-    [ObservableProperty] public partial decimal? AreaWidth { get; set; } = 1000m;
-    [ObservableProperty] public partial decimal? FloorHeight { get; set; } = 3m;
-    [ObservableProperty] public partial decimal? DefaultHeight { get; set; } = 12m;
-    [ObservableProperty] public partial bool IsThreeD { get; set; } = true;
-    [ObservableProperty] public partial double LoadedLength { get; set; } = 1000;
-    [ObservableProperty] public partial double LoadedWidth { get; set; } = 1000;
-    [ObservableProperty] public partial string StatusText { get; set; } = "Укажите центр участка и его размеры. Загрузите здания или откройте JSON-ответ Overpass.";
+    [ObservableProperty] private string _overpassEndpoint = OverpassDataProvider.DefaultEndpoint.ToString();
+    [ObservableProperty] private decimal? _latitude = 57.6261m;
+    [ObservableProperty] private decimal? _longitude = 39.8845m;
+    [ObservableProperty] private decimal? _areaLength = 1000m;
+    [ObservableProperty] private decimal? _areaWidth = 1000m;
+    [ObservableProperty] private decimal? _floorHeight = 3m;
+    [ObservableProperty] private decimal? _defaultHeight = 12m;
+    [ObservableProperty] private bool _isThreeD = true;
+    [ObservableProperty] private double _loadedLength = 1000;
+    [ObservableProperty] private double _loadedWidth = 1000;
+    [ObservableProperty] private string _statusText = "Укажите центр участка и его размеры. Загрузите здания или откройте JSON-ответ Overpass.";
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasErrors))]
-    public partial string ErrorMessage { get; set; } = "";
+    private string _errorMessage = "";
     public bool HasErrors => !string.IsNullOrEmpty(ErrorMessage);
-    [ObservableProperty] public partial string QualityText { get; set; } = "Рельеф ровный. Крыши плоские. Контуры и высоты OSM могут требовать уточнения.";
-    [ObservableProperty] public partial IReadOnlyList<OsmBuildingItemViewModel> Buildings { get; set; } = Array.Empty<OsmBuildingItemViewModel>();
+    [ObservableProperty] private string _qualityText = "Рельеф ровный. Крыши плоские. Контуры и высоты OSM могут требовать уточнения.";
+    [ObservableProperty] private IReadOnlyList<OsmBuildingItemViewModel> _buildings = Array.Empty<OsmBuildingItemViewModel>();
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(CreateSceneCommand))]
     [NotifyPropertyChangedFor(nameof(CreateSceneHint))]
-    public partial OsmBuildingItemViewModel? SelectedBuilding { get; set; }
+    private OsmBuildingItemViewModel? _selectedBuilding;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanEdit))]
     [NotifyCanExecuteChangedFor(nameof(LoadOnlineCommand), nameof(OpenFileCommand), nameof(CreateSceneCommand), nameof(SaveProjectCommand))]
-    public partial bool IsBusy { get; set; }
+    private bool _isBusy;
 
     public int KiiCount => Buildings.Count(b => b.IsKii);
 
-    partial void OnBuildingsChanged(IReadOnlyList<OsmBuildingItemViewModel> oldValue, IReadOnlyList<OsmBuildingItemViewModel> newValue)
+    partial void OnBuildingsChanged(IReadOnlyList<OsmBuildingItemViewModel>? oldValue, IReadOnlyList<OsmBuildingItemViewModel> newValue)
     {
-        foreach (var item in oldValue) item.PropertyChanged -= BuildingChanged;
+        if (oldValue is not null)
+        {
+            foreach (var item in oldValue) item.PropertyChanged -= BuildingChanged;
+        }
         foreach (var item in newValue) item.PropertyChanged += BuildingChanged;
         UpdateKiiSelection();
     }

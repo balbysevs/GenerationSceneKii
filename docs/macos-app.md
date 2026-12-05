@@ -10,7 +10,7 @@ SceneGen — генератор пространственных сцен. Ве�
 
 ## Повторная сборка
 
-Разработчику нужны .NET 10 SDK, macOS и доступные `codesign`, `plutil`. В терминале из корня репозитория:
+Разработчику нужны .NET 8 SDK, macOS и доступные `codesign`, `plutil`. В терминале из корня репозитория:
 
 ```bash
 ./scripts/package-macos.sh
@@ -39,8 +39,4 @@ Intel-сборка предусмотрена скриптом, но здесь 
 - `packaging/macos/Info.plist` — название, идентификатор и версия приложения.
 - `packaging/macos/Entitlements.plist` — разрешение JIT для .NET.
 
-Логотип создан встроенным imagegen; пользователь одобрил результат. Варианты размеров получены системным `sips`, .icns — `iconutil`.
-
-Промпт генерации:
-
-> Use case: logo-brand. Asset type: production macOS application icon for SceneGen, a spatial scene generator. Create one polished square 1024x1024 icon, isolated with genuine transparent outer corners, no text, no letters, no watermark, no mockup. A modern deep midnight navy rounded-square tile with generous inset safe margins and subtle depth. Center a crisp isometric land tile showing THREE very simple architectural blocks: a taller luminous violet central building and two smaller cool blue buildings, connected to a sparse coordinate grid on the tile. The geometry suggests a spatial scene editor rather than a radar application. Elegant electric blue to violet gradient accents, restrained glossy lighting, broad clean silhouette recognizable at 32px. Premium macOS desktop icon, professional geometric precision, few large shapes, no tiny windows, no antenna, no radar waves. Centered balanced composition, fill about 82 percent of image, transparent area outside rounded square.
+Варианты размеров иконки подготовлены с помощью `sips`, а файл `.icns` собран с помощью `iconutil`.

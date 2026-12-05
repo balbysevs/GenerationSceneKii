@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Markup.Xaml;
 using SceneGenerator.Desktop.Controls;
 
 namespace SceneGenerator.Desktop.Views;
@@ -8,7 +9,7 @@ public partial class MainWindow : Window
 {
     public MainWindow()
     {
-        InitializeComponent();
+        AvaloniaXamlLoader.Load(this);
     }
 
     private void OnZoomIn(object? sender, RoutedEventArgs e) =>

@@ -22,63 +22,63 @@ public partial class MainViewModel : ViewModelBase
 {
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ThemeButtonText))]
-    public partial bool IsDarkTheme { get; set; }
+    private bool _isDarkTheme;
 
     public string ThemeButtonText => IsDarkTheme ? "Светлая тема" : "Тёмная тема";
 
     [ObservableProperty]
-    public partial bool IsThreeD { get; set; } = true;
+    private bool _isThreeD = true;
 
     [ObservableProperty]
-    public partial decimal? SceneLength { get; set; } = 10000m;
+    private decimal? _sceneLength = 10000m;
 
     [ObservableProperty]
-    public partial decimal? SceneWidth { get; set; } = 10000m;
+    private decimal? _sceneWidth = 10000m;
 
     [ObservableProperty]
-    public partial decimal? SceneHeight { get; set; } = 40m;
+    private decimal? _sceneHeight = 40m;
 
     [ObservableProperty]
-    public partial decimal? KiiLength { get; set; } = 200m;
+    private decimal? _kiiLength = 200m;
 
     [ObservableProperty]
-    public partial decimal? KiiWidth { get; set; } = 100m;
+    private decimal? _kiiWidth = 100m;
 
     [ObservableProperty]
-    public partial decimal? KiiHeight { get; set; } = 20m;
+    private decimal? _kiiHeight = 20m;
 
     [ObservableProperty]
-    public partial decimal? ObstacleCount { get; set; } = 20m;
+    private decimal? _obstacleCount = 20m;
 
     [ObservableProperty]
-    public partial decimal? ObstacleMinLength { get; set; } = 20m;
+    private decimal? _obstacleMinLength = 20m;
 
     [ObservableProperty]
-    public partial decimal? ObstacleMaxLength { get; set; } = 100m;
+    private decimal? _obstacleMaxLength = 100m;
 
     [ObservableProperty]
-    public partial decimal? ObstacleMinWidth { get; set; } = 20m;
+    private decimal? _obstacleMinWidth = 20m;
 
     [ObservableProperty]
-    public partial decimal? ObstacleMaxWidth { get; set; } = 100m;
+    private decimal? _obstacleMaxWidth = 100m;
 
     [ObservableProperty]
-    public partial decimal? ObstacleMinHeight { get; set; } = 3m;
+    private decimal? _obstacleMinHeight = 3m;
 
     [ObservableProperty]
-    public partial decimal? ObstacleMaxHeight { get; set; } = 40m;
+    private decimal? _obstacleMaxHeight = 40m;
 
     [ObservableProperty]
-    public partial decimal? DistanceToNearestObstacle { get; set; } = 500m;
+    private decimal? _distanceToNearestObstacle = 500m;
 
     [ObservableProperty]
-    public partial decimal? MinDistanceBetweenObstacles { get; set; } = 30m;
+    private decimal? _minDistanceBetweenObstacles = 30m;
 
     [ObservableProperty]
-    public partial decimal? SceneCount { get; set; } = 10m;
+    private decimal? _sceneCount = 10m;
 
     [ObservableProperty]
-    public partial decimal? Seed { get; set; } = 12345m;
+    private decimal? _seed = 12345m;
 
     private readonly IOutputFolderPicker? _outputFolderPicker;
     private readonly IConfirmationService? _confirmationService;
@@ -92,28 +92,28 @@ public partial class MainViewModel : ViewModelBase
     [NotifyCanExecuteChangedFor(nameof(GenerateCommand), nameof(SaveSelectedCommand), nameof(SaveAllCommand),
         nameof(DeleteSelectedCommand), nameof(ClearScenesCommand),
         nameof(LoadSettingsCommand), nameof(SaveSettingsCommand), nameof(ImportOsmCommand))]
-    public partial bool IsGenerating { get; set; }
+    private bool _isGenerating;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanEditSettings))]
     [NotifyCanExecuteChangedFor(nameof(GenerateCommand), nameof(SaveSelectedCommand), nameof(SaveAllCommand),
         nameof(DeleteSelectedCommand), nameof(ClearScenesCommand),
         nameof(LoadSettingsCommand), nameof(SaveSettingsCommand), nameof(ImportOsmCommand))]
-    public partial bool IsSaving { get; set; }
+    private bool _isSaving;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanEditSettings))]
     [NotifyCanExecuteChangedFor(nameof(GenerateCommand), nameof(SaveSelectedCommand), nameof(SaveAllCommand),
         nameof(DeleteSelectedCommand), nameof(ClearScenesCommand),
         nameof(LoadSettingsCommand), nameof(SaveSettingsCommand), nameof(ImportOsmCommand))]
-    public partial bool IsConfirming { get; set; }
+    private bool _isConfirming;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanEditSettings))]
     [NotifyCanExecuteChangedFor(nameof(GenerateCommand), nameof(SaveSelectedCommand), nameof(SaveAllCommand),
         nameof(DeleteSelectedCommand), nameof(ClearScenesCommand),
         nameof(LoadSettingsCommand), nameof(SaveSettingsCommand), nameof(ImportOsmCommand))]
-    public partial bool IsWorkingWithSettings { get; set; }
+    private bool _isWorkingWithSettings;
 
     public bool CanEditSettings => !IsGenerating && !IsSaving && !IsConfirming && !IsWorkingWithSettings;
     private bool CanUseSettingsFiles => _settingsFilePicker is not null && CanEditSettings;
@@ -124,23 +124,23 @@ public partial class MainViewModel : ViewModelBase
     private bool CanDeleteSelected => CanClearScenes && SelectedScene is not null && Scenes.Contains(SelectedScene);
 
     [ObservableProperty]
-    public partial string StatusText { get; set; } = "Готово к генерации";
+    private string _statusText = "Готово к генерации";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasErrors))]
-    public partial string ErrorMessage { get; set; } = string.Empty;
+    private string _errorMessage = string.Empty;
 
     public bool HasErrors => !string.IsNullOrEmpty(ErrorMessage);
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(SaveSelectedCommand), nameof(SaveAllCommand),
         nameof(DeleteSelectedCommand), nameof(ClearScenesCommand))]
-    public partial IReadOnlyList<Scene> Scenes { get; set; } = Array.Empty<Scene>();
+    private IReadOnlyList<Scene> _scenes = Array.Empty<Scene>();
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(SelectedSceneSummary))]
     [NotifyCanExecuteChangedFor(nameof(SaveSelectedCommand), nameof(DeleteSelectedCommand))]
-    public partial Scene? SelectedScene { get; set; }
+    private Scene? _selectedScene;
 
     public string SelectedSceneSummary => SelectedScene is { } scene
         ? $"{scene.Id}\n" +

@@ -46,7 +46,7 @@
 
 ## Запуск из исходников
 
-Для разработки нужен **.NET 10 SDK**. Откройте `GenerationSceneKii.sln` в Rider или Visual Studio, либо выполните из корня репозитория:
+Проект рассчитан на **.NET 8** (`net8.0`). Установите .NET 8 SDK и откройте `GenerationSceneKii.sln` в Rider или Visual Studio. Для запуска из терминала выполните команды из корня репозитория.
 
 ```sh
 dotnet build GenerationSceneKii.sln
@@ -88,7 +88,7 @@ dotnet run --project SceneGenerator.Console -- SceneGenerator.Console/settings.j
 
 ## Проверки
 
-При пуше в `main` и открытии или обновлении pull request GitHub Actions собирает решение и запускает проверки импорта, экспорта и логики окна. Эти проверки работают без графической сессии и публичного сервера Overpass. [Как запустить проверки локально](tests/README.md).
+При отправке изменений в `main`, открытии или обновлении pull request GitHub Actions собирает решение с .NET 8 SDK и запускает проверки импорта, экспорта и логики окна. Эти проверки работают без графической сессии и публичного сервера Overpass. [Как запустить проверки локально](tests/README.md).
 
 Дополнительно: [управление 3D-видом](docs/3d-view.md).
 

@@ -2,7 +2,7 @@
 
 ## Автономные проверки
 
-Команды выполняются из корня решения:
+Установите .NET 8 SDK и выполните команды из корня решения.
 
 ```sh
 dotnet build GenerationSceneKii.sln --configuration Release
