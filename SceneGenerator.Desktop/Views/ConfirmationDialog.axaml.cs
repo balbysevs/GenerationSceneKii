@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Markup.Xaml;
 
 namespace SceneGenerator.Desktop.Views;
 
@@ -7,7 +8,7 @@ public partial class ConfirmationDialog : Window
 {
     public ConfirmationDialog()
     {
-        InitializeComponent();
+        AvaloniaXamlLoader.Load(this);
     }
 
     public ConfirmationDialog(string title, string message) : this()

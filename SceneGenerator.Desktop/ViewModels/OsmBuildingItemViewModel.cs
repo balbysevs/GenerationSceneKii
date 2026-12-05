@@ -11,17 +11,17 @@ public partial class OsmBuildingItemViewModel : ViewModelBase
     public string GroundLabel => $"Отметка нижней поверхности: {Building.Height.Base:0.##} м";
 
     [ObservableProperty]
-    public partial bool Included { get; set; } = true;
+    private bool _included = true;
 
     [ObservableProperty]
-    public partial bool IsKii { get; set; }
+    private bool _isKii;
 
     partial void OnIsKiiChanged(bool value) { if (value) Included = true; }
     partial void OnIncludedChanged(bool value) { if (!value) IsKii = false; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HeightDescription), nameof(IsEstimated))]
-    public partial decimal? TopHeight { get; set; }
+    private decimal? _topHeight;
 
     public bool IsHeightEdited => TopHeight is not null && (double)TopHeight.Value != Building.Height.Top;
     public bool IsEstimated => Building.Height.Origin != HeightOrigin.OsmHeight && !IsHeightEdited;
