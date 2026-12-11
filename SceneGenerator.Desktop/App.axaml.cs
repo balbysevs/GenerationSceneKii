@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using RadarPlacement.Core;
+using RadarPlacement.Core.Spatial;
 using SceneGenerator.Desktop.Services;
 using SceneGenerator.Desktop.ViewModels;
 using SceneGenerator.Desktop.Views;
@@ -23,7 +25,9 @@ public partial class App : Application
                 new StorageOutputFolderPicker(window),
                 new WindowConfirmationService(window),
                 new StorageSettingsFilePicker(window),
-                new WindowOsmImportDialog(window));
+                new WindowOsmImportDialog(window),
+                new ScenePlacementService(new RadarPlacementSolver2D(), new SpatialRadarSolver()),
+                new StorageSettingsFilePicker(window, solverSettings: true));
             desktop.MainWindow = window;
         }
 

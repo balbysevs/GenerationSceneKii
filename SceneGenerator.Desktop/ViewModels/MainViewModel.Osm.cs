@@ -12,7 +12,11 @@ public partial class MainViewModel
 {
     private readonly SceneGenerator.Desktop.Services.IOsmImportDialog? _osmImportDialog;
     public MainViewModel(IOutputFolderPicker folderPicker, IConfirmationService confirmation,
-        ISettingsFilePicker settingsPicker, IOsmImportDialog osmDialog) : this(folderPicker, confirmation, settingsPicker)
+        ISettingsFilePicker settingsPicker, IOsmImportDialog osmDialog, IScenePlacementService? placementService = null,
+        ISettingsFilePicker? solverSettingsPicker = null)
+        : this(folderPicker ?? throw new System.ArgumentNullException(nameof(folderPicker)), placementService,
+            confirmation ?? throw new System.ArgumentNullException(nameof(confirmation)),
+            settingsPicker ?? throw new System.ArgumentNullException(nameof(settingsPicker)), solverSettingsPicker)
     {
         System.ArgumentNullException.ThrowIfNull(osmDialog);
         _osmImportDialog = osmDialog;

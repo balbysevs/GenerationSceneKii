@@ -28,7 +28,7 @@ public readonly record struct SceneProjection3D
     private readonly Point _screenCenter;
 
     public SceneProjection3D(Scene scene, Rect plot, double zoom, Vector pan,
-        double azimuth, double elevation, double verticalScale)
+        double azimuth, double elevation, double verticalScale, double? displayTop = null)
     {
         ArgumentNullException.ThrowIfNull(scene);
         if (plot.Width <= 0 || plot.Height <= 0 || !double.IsFinite(zoom) || zoom <= 0 ||
@@ -53,8 +53,9 @@ public readonly record struct SceneProjection3D
 
         double minU = double.PositiveInfinity, minV = double.PositiveInfinity;
         double maxU = double.NegativeInfinity, maxV = double.NegativeInfinity;
+        double displayHeight = Math.Max(scene.Bounds.Height, (displayTop ?? GroundZ) - GroundZ);
         foreach (Point2D point in scene.Bounds.Footprint.Outer)
-        foreach (double height in new[] { 0.0, scene.Bounds.Height * verticalScale })
+        foreach (double height in new[] { 0.0, displayHeight * verticalScale })
         {
             double x = point.X - CenterX, y = point.Y - CenterY;
             double u = RightX * x + RightY * y;
