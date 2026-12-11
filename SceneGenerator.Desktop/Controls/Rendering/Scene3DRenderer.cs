@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Vector3 = System.Numerics.Vector3;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Media;
@@ -22,16 +23,25 @@ internal sealed class Scene3DRenderer : IDisposable
     private double _scaleX, _scaleY;
     private int[] _pixels = [], _displayPixels = [], _owners = [];
     private float[] _depth = [];
+    private readonly SurfaceLayer _coverageLayer = new(isShadow: false);
+    private readonly SurfaceLayer _shadowLayer = new(isShadow: true);
+    private SpatialCoverageSurface? _surface;
+    private SpatialCoverageSurface? _shadowSurface;
     private WriteableBitmap? _bitmap;
     private bool _dirty;
     private int _highlighted = -2;
 
-    public void Update(Scene scene, SceneProjection3D projection, Color kiiColor, Color obstacleColor)
+    /// <summary>Перестраивает кадр при изменении сцены, проекции или слоёв покрытия и радиотени.</summary>
+    public void Update(Scene scene, SceneProjection3D projection, Color kiiColor, Color obstacleColor,
+        SpatialCoverageSurface? surface = null, SpatialCoverageSurface? shadows = null)
     {
         if (ReferenceEquals(scene, _scene) && scene.Objects.Count == _objectCount &&
-            projection == _projection && kiiColor == _kiiColor && obstacleColor == _obstacleColor && _bitmap is not null) return;
+            projection == _projection && kiiColor == _kiiColor && obstacleColor == _obstacleColor &&
+            ReferenceEquals(surface, _surface) && ReferenceEquals(shadows, _shadowSurface) && _bitmap is not null) return;
         _scene = scene; _projection = projection; _kiiColor = kiiColor; _obstacleColor = obstacleColor;
         _objectCount = scene.Objects.Count;
+        _surface = surface;
+        _shadowSurface = shadows;
         double resolution = Math.Min(2, Math.Min(1600 / projection.Plot.Width, 1200 / projection.Plot.Height));
         int width = Math.Max(1, (int)Math.Ceiling(projection.Plot.Width * resolution));
         int height = Math.Max(1, (int)Math.Ceiling(projection.Plot.Height * resolution));
@@ -47,6 +57,8 @@ internal sealed class Scene3DRenderer : IDisposable
         Array.Clear(_pixels); Array.Fill(_depth, float.NegativeInfinity); Array.Fill(_owners, -1);
         for (int index = 0; index < scene.Objects.Count; index++) DrawObject(scene.Objects[index], index);
         for (int index = 0; index < scene.Objects.Count; index++) DrawMarker(scene.Objects[index], index);
+        if (surface is not null) DrawSurface(surface, _coverageLayer);
+        if (shadows is not null) DrawSurface(shadows, _shadowLayer);
         _dirty = true;
     }
 
@@ -90,12 +102,33 @@ internal sealed class Scene3DRenderer : IDisposable
                     _displayPixels[i] = edge ? outline : Lighten(_pixels[i]);
                 }
             }
+            ComposeSurfaceLayers();
             using var frame = _bitmap!.Lock();
             for (int y = 0; y < _height; y++)
                 Marshal.Copy(_displayPixels, y * _width, IntPtr.Add(frame.Address, y * frame.RowBytes), _width);
             _dirty = false; _highlighted = highlighted;
         }
         return _bitmap!;
+    }
+
+    /// <summary>Накладывает полупрозрачные слои покрытия и радиотени в порядке их глубины.</summary>
+    private void ComposeSurfaceLayers()
+    {
+        if (_surface is null && _shadowSurface is null) return;
+
+        for (int index = 0; index < _displayPixels.Length; index++)
+        {
+            int coverage = _surface is null ? 0 : _coverageLayer.Colors[index];
+            int shadow = _shadowSurface is null ? 0 : _shadowLayer.Colors[index];
+            if (coverage == 0 && shadow == 0) continue;
+
+            int pixel = _displayPixels[index];
+            if (shadow == 0) pixel = Blend(pixel, coverage);
+            else if (coverage == 0) pixel = Blend(pixel, shadow);
+            else if (_coverageLayer.Depth[index] >= _shadowLayer.Depth[index]) pixel = Blend(Blend(pixel, shadow), coverage);
+            else pixel = Blend(Blend(pixel, coverage), shadow);
+            _displayPixels[index] = pixel;
+        }
     }
 
     private int IndexOf(SceneObject item)
@@ -167,7 +200,34 @@ internal sealed class Scene3DRenderer : IDisposable
         }
     }
 
-    private void DrawTriangle(Vertex a, Vertex b, Vertex c, int owner, int color)
+    /// <summary>Проецирует треугольники слоя и вычисляет освещение по нормалям вершин.</summary>
+    private void DrawSurface(SpatialCoverageSurface surface, SurfaceLayer layer)
+    {
+        layer.Reset(_pixels.Length);
+        var eye = new Vector3((float)_projection.DepthX, (float)_projection.DepthY, (float)_projection.DepthZ);
+        var up = new Vector3((float)_projection.UpX, (float)_projection.UpY, (float)_projection.UpZ);
+        var right = new Vector3((float)_projection.RightX, (float)_projection.RightY, 0);
+        var light = Vector3.Normalize(.55f * eye + .72f * up - .32f * right);
+        var vertices = new Vertex[surface.Vertices.Length];
+        for (int index = 0; index < vertices.Length; index++)
+        {
+            var position = surface.Vertices[index];
+            var normal = surface.Normals[index];
+            normal.Z /= (float)_projection.VerticalScale;
+            normal = Vector3.Normalize(normal);
+            double x = surface.Origin.X + position.X;
+            double y = surface.Origin.Y + position.Y;
+            double z = surface.Origin.Z + position.Z;
+            Point screen = _projection.ToScreen(x, y, z);
+            vertices[index] = new Vertex((screen.X - _projection.Plot.X) * _scaleX,
+                (screen.Y - _projection.Plot.Y) * _scaleY, _projection.Depth(x, y, z),
+                Math.Max(0, Vector3.Dot(normal, light)), 1 - Math.Abs(Vector3.Dot(normal, eye)));
+        }
+        foreach (var (a, b, c) in surface.Triangles)
+            DrawTriangle(vertices[a], vertices[b], vertices[c], owner: -1, color: 0, layer: layer);
+    }
+
+    private void DrawTriangle(Vertex a, Vertex b, Vertex c, int owner, int color, SurfaceLayer? layer = null)
     {
         double area = Cross(a, b, c.X, c.Y);
         if (Math.Abs(area) < 1e-9) return;
@@ -191,10 +251,23 @@ internal sealed class Scene3DRenderer : IDisposable
                 !ClipWeight(wb, wbStep, ref first, ref last) ||
                 !ClipWeight(1 - wa - wb, wcStep, ref first, ref last)) continue;
             int start = (int)Math.Ceiling(first), end = (int)Math.Floor(last);
-            double depth = (wa + waStep * start) * (a.Depth - c.Depth) +
-                (wb + wbStep * start) * (b.Depth - c.Depth) + c.Depth;
-            for (int x = start; x <= end; x++, depth += depthStep)
-                Pixel(x, y, depth, owner, color);
+            double startA = wa + waStep * start;
+            double startB = wb + wbStep * start;
+            double depth = startA * (a.Depth - c.Depth) + startB * (b.Depth - c.Depth) + c.Depth;
+            if (layer is not null)
+            {
+                double light = startA * (a.Light - c.Light) + startB * (b.Light - c.Light) + c.Light;
+                double rim = startA * (a.Rim - c.Rim) + startB * (b.Rim - c.Rim) + c.Rim;
+                double lightStep = waStep * (a.Light - c.Light) + wbStep * (b.Light - c.Light);
+                double rimStep = waStep * (a.Rim - c.Rim) + wbStep * (b.Rim - c.Rim);
+                for (int x = start; x <= end; x++, depth += depthStep, light += lightStep, rim += rimStep)
+                    SurfacePixel(layer, x, y, depth, light, rim);
+            }
+            else
+            {
+                for (int x = start; x <= end; x++, depth += depthStep)
+                    Pixel(x, y, depth, owner, color);
+            }
         }
     }
 
@@ -261,6 +334,33 @@ internal sealed class Scene3DRenderer : IDisposable
         _depth[index] = (float)depth; _owners[index] = owner; _pixels[index] = color;
     }
 
+    /// <summary>Записывает ближайший видимый пиксель слоя с учётом глубины непрозрачных объектов.</summary>
+    private void SurfacePixel(SurfaceLayer layer, int x, int y, double depth, double light, double rim)
+    {
+        int index = y * _width + x;
+        if (depth < _depth[index] || depth < layer.Depth[index]) return;
+        layer.Depth[index] = (float)depth;
+        light = Math.Clamp(light, 0, 1);
+        rim = Math.Clamp(rim, 0, 1);
+        Color color = layer.IsShadow
+            ? Color.FromArgb((byte)(155 + 43 * rim * rim), (byte)(126 + 111 * light),
+                (byte)(57 + 101 * light), (byte)(32 + 49 * light))
+            : Color.FromArgb((byte)(61 + 52 * rim * rim), (byte)(19 + 104 * light),
+                (byte)(104 + 107 * light), (byte)(129 + 99 * light));
+        layer.Colors[index] = Pack(color, 1);
+    }
+
+    private static int Blend(int background, int foreground)
+    {
+        uint front = unchecked((uint)foreground), back = unchecked((uint)background);
+        uint remaining = 255 - (front >> 24);
+        uint a = (front >> 24) + (back >> 24) * remaining / 255;
+        uint r = ((front >> 16) & 255) + ((back >> 16) & 255) * remaining / 255;
+        uint g = ((front >> 8) & 255) + ((back >> 8) & 255) * remaining / 255;
+        uint b = (front & 255) + (back & 255) * remaining / 255;
+        return unchecked((int)(a << 24 | r << 16 | g << 8 | b));
+    }
+
     private static int Pack(Color color, double shade)
     {
         int r = (int)Math.Clamp(Math.Round(color.R * shade), 0, 255) * color.A / 255;
@@ -282,7 +382,33 @@ internal sealed class Scene3DRenderer : IDisposable
     {
         _bitmap?.Dispose(); _bitmap = null; _scene = null;
         _pixels = []; _displayPixels = []; _depth = []; _owners = [];
+        _surface = null; _shadowSurface = null;
+        _coverageLayer.Release(); _shadowLayer.Release();
     }
 
-    private readonly record struct Vertex(double X, double Y, double Depth);
+    private sealed class SurfaceLayer(bool isShadow)
+    {
+        public bool IsShadow { get; } = isShadow;
+        public int[] Colors { get; private set; } = [];
+        public float[] Depth { get; private set; } = [];
+
+        public void Reset(int length)
+        {
+            if (Colors.Length != length)
+            {
+                Colors = new int[length];
+                Depth = new float[length];
+            }
+            else Array.Clear(Colors);
+            Array.Fill(Depth, float.NegativeInfinity);
+        }
+
+        public void Release()
+        {
+            Colors = [];
+            Depth = [];
+        }
+    }
+
+    private readonly record struct Vertex(double X, double Y, double Depth, double Light = 0, double Rim = 0);
 }

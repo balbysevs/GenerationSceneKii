@@ -10,7 +10,7 @@ dotnet run --project tests/SceneGenerator.OpenStreetMap.Checks --configuration R
 dotnet run --project tests/SceneGenerator.OpenStreetMap.DesktopChecks --configuration Release -- --viewmodel-only
 ```
 
-Эти команды запускает [GitHub Actions](../.github/workflows/ci.yml). Первый набор проверяет разбор OSM, построение сцен и JSON. Второй проверяет логику окна импорта, включая выбор нескольких КИИ. Оба работают на тестовых данных без запуска окна и обращения к публичному Overpass.
+Эти команды запускает [GitHub Actions](../.github/workflows/ci.yml). Первый набор проверяет разбор OSM, построение сцен и JSON. Второй проверяет логику окна импорта, выбор нескольких КИИ и сценарии решателя 2D и 3D от генерации до экспорта результата. Оба работают на тестовых данных без запуска окна и обращения к публичному Overpass.
 
 ## Оконные и сетевые проверки
 

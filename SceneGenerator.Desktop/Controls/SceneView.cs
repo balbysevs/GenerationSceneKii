@@ -2,13 +2,18 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using RadarPlacement.Core.Results;
+using RadarPlacement.Core.Spatial;
 using SceneGenerator.Core.Geometry;
 using SceneGenerator.Core.Models;
 using SceneGenerator.Desktop.Controls.Rendering;
+using SceneGenerator.Desktop.Services;
 
 namespace SceneGenerator.Desktop.Controls;
 
@@ -16,6 +21,10 @@ public class SceneView : Control
 {
     public static readonly StyledProperty<Scene?> SceneProperty =
         AvaloniaProperty.Register<SceneView, Scene?>(nameof(Scene));
+    public static readonly StyledProperty<ScenePlacement2D?> PlacementProperty =
+        AvaloniaProperty.Register<SceneView, ScenePlacement2D?>(nameof(Placement));
+    public static readonly StyledProperty<ScenePlacement3D?> SpatialPlacementProperty =
+        AvaloniaProperty.Register<SceneView, ScenePlacement3D?>(nameof(SpatialPlacement));
     public static readonly StyledProperty<IBrush> KiiBrushProperty =
         AvaloniaProperty.Register<SceneView, IBrush>(nameof(KiiBrush), Brushes.DodgerBlue);
     public static readonly StyledProperty<IBrush> ObstacleBrushProperty =
@@ -31,6 +40,23 @@ public class SceneView : Control
 
     public static readonly StyledProperty<bool> Show3DProperty =
         AvaloniaProperty.Register<SceneView, bool>(nameof(Show3D), true);
+    public static readonly StyledProperty<int> SelectedRadarIndexProperty =
+        AvaloniaProperty.Register<SceneView, int>(nameof(SelectedRadarIndex));
+    public static readonly StyledProperty<bool> ShowCoverageVolumeProperty =
+        AvaloniaProperty.Register<SceneView, bool>(nameof(ShowCoverageVolume), true);
+    public static readonly StyledProperty<bool> ShowShadowSliceProperty =
+        AvaloniaProperty.Register<SceneView, bool>(nameof(ShowShadowSlice));
+    public static readonly DirectProperty<SceneView, bool> IsBuildingShadowVolumeProperty =
+        AvaloniaProperty.RegisterDirect<SceneView, bool>(nameof(IsBuildingShadowVolume), view => view.IsBuildingShadowVolume);
+    public static readonly StyledProperty<bool> ShowRadioShadowsProperty =
+        AvaloniaProperty.Register<SceneView, bool>(nameof(ShowRadioShadows), true);
+    public static readonly StyledProperty<double> ShadowHeightProperty =
+        AvaloniaProperty.Register<SceneView, double>(nameof(ShadowHeight), 0,
+            validate: height => double.IsFinite(height) && height >= 0);
+    public static readonly DirectProperty<SceneView, bool> HasShadowSliceProperty =
+        AvaloniaProperty.RegisterDirect<SceneView, bool>(nameof(HasShadowSlice), view => view.HasShadowSlice);
+    public static readonly DirectProperty<SceneView, double> ShadowHeightLimitProperty =
+        AvaloniaProperty.RegisterDirect<SceneView, double>(nameof(ShadowHeightLimit), view => view.ShadowHeightLimit);
     public static readonly StyledProperty<int> HeightScaleIndexProperty =
         AvaloniaProperty.Register<SceneView, int>(nameof(HeightScaleIndex), 0, validate: value => value >= 0 && value <= 2);
     public static readonly DirectProperty<SceneView, bool> Has3DSceneProperty =
@@ -43,6 +69,17 @@ public class SceneView : Control
         AvaloniaProperty.RegisterDirect<SceneView, string>(nameof(NavigationHint), view => view.NavigationHint);
 
     public bool Show3D { get => GetValue(Show3DProperty); set => SetValue(Show3DProperty, value); }
+    /// <summary>Индекс в списке интерфейса. Ноль означает все радары, первый радар имеет индекс 1.</summary>
+    public int SelectedRadarIndex { get => GetValue(SelectedRadarIndexProperty); set => SetValue(SelectedRadarIndexProperty, value); }
+    private int RadarIndex => SelectedRadarIndex > 0 ? SelectedRadarIndex - 1 : -1;
+    public bool ShowCoverageVolume { get => GetValue(ShowCoverageVolumeProperty); set => SetValue(ShowCoverageVolumeProperty, value); }
+    public bool ShowShadowSlice { get => GetValue(ShowShadowSliceProperty); set => SetValue(ShowShadowSliceProperty, value); }
+    public bool IsBuildingShadowVolume => _isBuildingShadowVolume;
+    public bool HasVolumetricShadows => _shadowVolume is { Triangles.Length: > 0 };
+    public bool ShowRadioShadows { get => GetValue(ShowRadioShadowsProperty); set => SetValue(ShowRadioShadowsProperty, value); }
+    public double ShadowHeight { get => GetValue(ShadowHeightProperty); set => SetValue(ShadowHeightProperty, value); }
+    public bool HasShadowSlice => _hasShadowSlice;
+    public double ShadowHeightLimit => _shadowHeightLimit;
     public int HeightScaleIndex { get => GetValue(HeightScaleIndexProperty); set => SetValue(HeightScaleIndexProperty, value); }
     public bool Has3DScene => _has3DScene;
     public bool Is3DActive => _is3DActive;
@@ -53,6 +90,8 @@ public class SceneView : Control
     public double HeightMultiplier => HeightScaleIndex switch { 0 => 1, 1 => 10, _ => 25 };
 
     public Scene? Scene { get => GetValue(SceneProperty); set => SetValue(SceneProperty, value); }
+    public ScenePlacement2D? Placement { get => GetValue(PlacementProperty); set => SetValue(PlacementProperty, value); }
+    public ScenePlacement3D? SpatialPlacement { get => GetValue(SpatialPlacementProperty); set => SetValue(SpatialPlacementProperty, value); }
     public IBrush KiiBrush { get => GetValue(KiiBrushProperty); set => SetValue(KiiBrushProperty, value); }
     public IBrush ObstacleBrush { get => GetValue(ObstacleBrushProperty); set => SetValue(ObstacleBrushProperty, value); }
     public IBrush GridBrush { get => GetValue(GridBrushProperty); set => SetValue(GridBrushProperty, value); }
@@ -61,6 +100,23 @@ public class SceneView : Control
     public string ZoomText => _zoomText;
 
     private readonly Scene3DRenderer _renderer3D = new();
+    private static readonly IBrush CoverageBrush = new SolidColorBrush(Color.Parse("#5031B783"));
+    private static readonly IBrush CoverageOutline = new SolidColorBrush(Color.Parse("#6631876E"));
+    private static readonly IBrush ShadowBrush = new SolidColorBrush(Color.Parse("#BFCE7947"));
+    private static readonly IBrush ShadowOutline = new SolidColorBrush(Color.Parse("#AE884331"));
+    private static readonly IBrush RadarBrush = new SolidColorBrush(Color.Parse("#9C5316"));
+    private static readonly Pen RadarOutline = new(Brushes.White, 1.5);
+    private static readonly Pen TowerPen = new(RadarBrush, 1.7);
+    private Geometry? _coverageOverlay;
+    private SpatialCoverageSurface? _coverageSurface;
+    private SpatialCoverageSurface? _shadowVolume;
+    private SpatialPlacementResult? _shadowVolumeResult;
+    private CancellationTokenSource? _shadowVolumeCancellation;
+    private bool _isBuildingShadowVolume;
+    private Geometry? _radioShadows;
+    private bool _shadowsDirty = true;
+    private bool _hasShadowSlice;
+    private double _shadowHeightLimit;
     private bool _has3DScene, _is3DActive;
     private string _viewTitle = "Вид сверху";
     private string _navigationHint = "Колёсико — масштаб · Перетаскивание — перемещение. Мелкие объекты отмечены маркерами.";
@@ -79,8 +135,9 @@ public class SceneView : Control
 
     static SceneView()
     {
-        AffectsRender<SceneView>(SceneProperty, KiiBrushProperty, ObstacleBrushProperty,
-            GridBrushProperty, TextBrushProperty, InfoBackgroundProperty, BoundsProperty, Show3DProperty, HeightScaleIndexProperty);
+        AffectsRender<SceneView>(SceneProperty, PlacementProperty, SpatialPlacementProperty, KiiBrushProperty, ObstacleBrushProperty,
+            GridBrushProperty, TextBrushProperty, InfoBackgroundProperty, BoundsProperty, Show3DProperty, HeightScaleIndexProperty,
+            ShowRadioShadowsProperty, ShowCoverageVolumeProperty, ShowShadowSliceProperty, ShadowHeightProperty, SelectedRadarIndexProperty);
     }
 
     public void ZoomIn() => ZoomAt(PlotCenter(), 1.4);
@@ -108,8 +165,30 @@ public class SceneView : Control
         if (change.Property == SceneProperty || change.Property == Show3DProperty)
         {
             RefreshViewInfo();
+            RefreshShadowControls();
             if (change.Property == SceneProperty || !Is3DActive) _renderer3D.Dispose();
             FitScene();
+        }
+        else if (change.Property == PlacementProperty)
+        {
+            _coverageOverlay = null;
+        }
+        else if (change.Property == SpatialPlacementProperty || change.Property == SelectedRadarIndexProperty)
+        {
+            _coverageOverlay = null;
+            _coverageSurface = null;
+            ClearShadowVolume();
+            _radioShadows = null;
+            _shadowsDirty = true;
+            RefreshShadowControls();
+        }
+        else if (change.Property == ShowRadioShadowsProperty)
+        {
+            StartShadowVolume();
+        }
+        else if (change.Property == ShadowHeightProperty)
+        {
+            _shadowsDirty = true;
         }
         else if (change.Property == HeightScaleIndexProperty)
         {
@@ -133,9 +212,30 @@ public class SceneView : Control
             : "Колёсико — масштаб · Перетаскивание — перемещение. Мелкие объекты отмечены маркерами.");
     }
 
+    private void RefreshShadowControls()
+    {
+        var result = GetSpatialResult();
+        double limit = result is null ? 0 : result.Coverage.UpperLimit - result.Scene.Ground;
+        SetAndRaise(ShadowHeightLimitProperty, ref _shadowHeightLimit, limit);
+        SetAndRaise(HasShadowSliceProperty, ref _hasShadowSlice, result is not null && Is3DActive);
+        if (result is not null && ShadowHeight > limit) SetCurrentValue(ShadowHeightProperty, limit);
+        StartShadowVolume();
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        StartShadowVolume();
+    }
+
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         _renderer3D.Dispose();
+        _coverageOverlay = null;
+        _coverageSurface = null;
+        ClearShadowVolume();
+        _radioShadows = null;
+        _shadowsDirty = true;
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -213,8 +313,11 @@ public class SceneView : Control
         }
         if (Scene is not { } scene || !TryGetViewport(out Viewport view)) return;
 
+        var placement = Placement;
+        RadarPlacementResult2D? result = ReferenceEquals(scene, placement?.Scene) ? placement?.Result : null;
         using (context.PushClip(view.Plot))
         {
+            if (result is not null) DrawCoverage(context, view, result);
             DrawGrid(context, view, labels: false);
             context.DrawRectangle(null, new Pen(TextBrush, 1), view.Frame);
             foreach (SceneObject item in scene.Objects)
@@ -230,6 +333,10 @@ public class SceneView : Control
                     context.DrawEllipse(fill, hovered ? new Pen(KiiBrush, 2) : null, marker, 2.5, 2.5);
                 }
             }
+            if (result is not null)
+                DrawRadarMarkers(context, VisibleRadars(result.Radars).Select(radar => view.ToScreen(new Point2D(radar.Position.X, radar.Position.Y))));
+            if (GetSpatialResult() is { } spatial)
+                DrawRadarMarkers(context, VisibleRadars(spatial.Radars).Select(radar => view.ToScreen(new Point2D(radar.Position.X, radar.Position.Y))));
         }
 
         DrawGrid(context, view, labels: true);
@@ -237,6 +344,44 @@ public class SceneView : Control
         FormattedText xTitle = Text("X, м");
         context.DrawText(xTitle, new Point(view.Plot.Right - xTitle.Width, Bounds.Height - xTitle.Height - 2));
         DrawHoverInfo(context);
+    }
+
+    private void DrawCoverage(DrawingContext context, Viewport view, RadarPlacementResult2D result)
+    {
+        _coverageOverlay ??= CoverageOverlay.Create(result, RadarIndex);
+        if (_coverageOverlay is null) return;
+
+        using (context.PushClip(view.Frame))
+        using (context.PushTransform(view.WorldToScreen))
+            context.DrawGeometry(CoverageBrush, new Pen(CoverageOutline, 0.9 / view.Scale), _coverageOverlay);
+    }
+
+    private static void DrawRadarMarkers(DrawingContext context, IEnumerable<Point> positions)
+    {
+        const double spacing = 19;
+        var markers = new List<(Point Center, int Count)>();
+        foreach (Point screen in positions)
+        {
+            int index = markers.FindIndex(marker => ((Vector)(screen - marker.Center)).Length < spacing);
+            if (index < 0)
+            {
+                markers.Add((screen, 1));
+                continue;
+            }
+            var (center, count) = markers[index];
+            markers[index] = (center + (screen - center) / (count + 1), count + 1);
+        }
+
+        foreach (var (center, count) in markers)
+        {
+            double radius = count == 1 ? 5 : 9;
+            context.DrawEllipse(RadarBrush, RadarOutline, center, radius, radius);
+            if (count == 1) continue;
+
+            var label = new FormattedText(count.ToString(CultureInfo.CurrentCulture), CultureInfo.CurrentCulture,
+                FlowDirection.LeftToRight, Typeface.Default, 10, Brushes.White);
+            context.DrawText(label, center - new Vector(label.Width / 2, label.Height / 2));
+        }
     }
 
     private void Render3D(DrawingContext context)
@@ -253,13 +398,56 @@ public class SceneView : Control
                 drawing.EndFigure(true);
             }
             using (context.PushOpacity(.12)) context.DrawGeometry(GridBrush, null, floor);
-            context.DrawGeometry(null, new Pen(TextBrush, 1), floor);
-            DrawGroundGrid(context, scene, projection);
+            context.DrawGeometry(null, new Pen(GridBrush, 1.25), floor);
+            using (context.PushOpacity(.8)) DrawGroundGrid(context, scene, projection);
+            var placement = GetSpatialResult();
+            if (ShowShadowSlice && placement is not null) DrawRadioShadows(context, projection, placement);
             UpdateRenderer3D(projection);
             context.DrawImage(_renderer3D.GetImage(_hoveredObject), projection.Plot);
+            if (placement is not null) DrawSpatialPlacement(context, projection, placement);
         }
         DrawAxes3D(context, projection);
     }
+
+    /// <summary>Возвращает расчёт только для сцены, которая сейчас отображается.</summary>
+    private SpatialPlacementResult? GetSpatialResult() => SpatialPlacement is { } placement && ReferenceEquals(Scene, placement.Scene)
+        ? placement.Result : null;
+
+    /// <summary>Перестраивает и рисует горизонтальный срез при изменении высоты, сцены или выбора радара.</summary>
+    private void DrawRadioShadows(DrawingContext context, SceneProjection3D projection, SpatialPlacementResult result)
+    {
+        double elevation = result.Scene.Ground + Math.Min(ShadowHeight, ShadowHeightLimit);
+        if (_shadowsDirty)
+        {
+            _radioShadows = SpatialRadioShadows.Create(result.Scene, VisibleRadars(result.Radars), elevation);
+            _shadowsDirty = false;
+        }
+        if (_radioShadows is null) return;
+
+        Point origin = projection.ToScreen(0, 0, elevation);
+        double scale = projection.Scale;
+        var matrix = new Matrix(projection.RightX * scale, -projection.UpX * scale,
+            projection.RightY * scale, -projection.UpY * scale, origin.X, origin.Y);
+        using (context.PushTransform(matrix))
+            context.DrawGeometry(ShadowBrush, new Pen(ShadowOutline, 1.15 / scale), _radioShadows);
+    }
+
+    private void DrawSpatialPlacement(DrawingContext context, SceneProjection3D projection, SpatialPlacementResult result)
+    {
+        var radars = VisibleRadars(result.Radars);
+        foreach (var radar in radars)
+        {
+            var position = radar.Position;
+            if (radar.TowerHeight > 0)
+                context.DrawLine(TowerPen, projection.ToScreen(position.X, position.Y, result.Scene.Kii.Roof),
+                    projection.ToScreen(position.X, position.Y, position.Z));
+        }
+        DrawRadarMarkers(context, radars.Select(radar =>
+            projection.ToScreen(radar.Position.X, radar.Position.Y, radar.Position.Z)));
+    }
+
+    private IReadOnlyList<T> VisibleRadars<T>(IReadOnlyList<T> radars) =>
+        RadarIndex >= 0 && RadarIndex < radars.Count ? new[] { radars[RadarIndex] } : radars;
 
     private void DrawGroundGrid(DrawingContext context, Scene scene, SceneProjection3D projection)
     {
@@ -295,17 +483,83 @@ public class SceneView : Control
         }
     }
 
+    /// <summary>Подбирает проекцию с учётом верхней границы видимой геометрии, вышек и слоёв расчёта.</summary>
     private bool TryGetProjection3D(out SceneProjection3D projection)
     {
         projection = default;
         if (Scene is not { } scene || Bounds.Width <= 100 || Bounds.Height <= 90) return false;
+        var result = GetSpatialResult();
+        double? displayTop = null;
+        if (result is not null)
+        {
+            double top = result.Radars.Max(radar => radar.Position.Z);
+            if (ShowCoverageVolume) top = Math.Max(top, result.Coverage.UpperLimit);
+            if (ShowRadioShadows && _shadowVolume is not null) top = Math.Max(top, _shadowVolume.UpperElevation);
+            if (ShowShadowSlice) top = Math.Max(top, result.Scene.Ground + Math.Min(ShadowHeight, ShadowHeightLimit));
+            displayTop = top;
+        }
         projection = new SceneProjection3D(scene, new Rect(18, 18, Bounds.Width - 36, Bounds.Height - 36),
-            _zoom, _pan, _azimuth, _elevation, HeightMultiplier);
+            _zoom, _pan, _azimuth, _elevation, HeightMultiplier, displayTop);
         return true;
     }
 
-    private void UpdateRenderer3D(SceneProjection3D projection) =>
-        _renderer3D.Update(Scene!, projection, BrushColor(KiiBrush, Colors.DodgerBlue), BrushColor(ObstacleBrush, Colors.Gray));
+    private void UpdateRenderer3D(SceneProjection3D projection)
+    {
+        var result = GetSpatialResult();
+        if (result is not null && ShowCoverageVolume) _coverageSurface ??= SpatialCoverageSurface.Create(result, RadarIndex);
+        _renderer3D.Update(Scene!, projection, BrushColor(KiiBrush, Colors.DodgerBlue),
+            BrushColor(ObstacleBrush, Colors.Gray), result is not null && ShowCoverageVolume ? _coverageSurface : null,
+            result is not null && ShowRadioShadows ? _shadowVolume : null);
+    }
+
+    private void StartShadowVolume()
+    {
+        if (Is3DActive && ShowRadioShadows && GetSpatialResult() is { } result && !ReferenceEquals(result, _shadowVolumeResult))
+            _ = BuildShadowVolumeAsync(result);
+    }
+
+    /// <summary>Строит сетку радиотени в фоне и показывает её, если сцена и выбранный радар остались актуальны.</summary>
+    private async Task BuildShadowVolumeAsync(SpatialPlacementResult result)
+    {
+        ClearShadowVolume();
+        var cancellation = new CancellationTokenSource();
+        _shadowVolumeCancellation = cancellation;
+        _shadowVolumeResult = result;
+        SetAndRaise(IsBuildingShadowVolumeProperty, ref _isBuildingShadowVolume, true);
+        try
+        {
+            int radarIndex = RadarIndex;
+            var mesh = await Task.Run(() => SpatialShadowVolume.Create(result, cancellation.Token, radarIndex), cancellation.Token);
+            if (ReferenceEquals(_shadowVolumeCancellation, cancellation)) _shadowVolume = mesh;
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            // Сцена сменилась до построения поверхности.
+        }
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException or ArithmeticException or AggregateException)
+        {
+            System.Diagnostics.Trace.TraceError("Не удалось построить объём радиотеней: {0}", error);
+        }
+        finally
+        {
+            if (ReferenceEquals(_shadowVolumeCancellation, cancellation))
+            {
+                _shadowVolumeCancellation = null;
+                SetAndRaise(IsBuildingShadowVolumeProperty, ref _isBuildingShadowVolume, false);
+                InvalidateVisual();
+            }
+            cancellation.Dispose();
+        }
+    }
+
+    private void ClearShadowVolume()
+    {
+        _shadowVolumeCancellation?.Cancel();
+        _shadowVolumeCancellation = null;
+        _shadowVolumeResult = null;
+        _shadowVolume = null;
+        SetAndRaise(IsBuildingShadowVolumeProperty, ref _isBuildingShadowVolume, false);
+    }
 
     private static Color BrushColor(IBrush brush, Color fallback) => brush is ISolidColorBrush solid
         ? Color.FromArgb((byte)Math.Clamp(Math.Round(solid.Color.A * solid.Opacity), 0, 255), solid.Color.R, solid.Color.G, solid.Color.B)
@@ -564,6 +818,8 @@ public class SceneView : Control
 
     private readonly record struct Viewport(Rect Plot, Rect Frame, double Scale, double MinX, double MaxY)
     {
+        public Matrix WorldToScreen => new(Scale, 0, 0, -Scale, Frame.Left - MinX * Scale, Frame.Top + MaxY * Scale);
+
         public Point ToScreen(Point2D point) => new(Frame.Left + (point.X - MinX) * Scale,
             Frame.Top + (MaxY - point.Y) * Scale);
         public Point2D ToWorld(Point point) => new(MinX + (point.X - Frame.Left) / Scale,

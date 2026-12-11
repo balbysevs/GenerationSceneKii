@@ -12,6 +12,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using RadarPlacement.Core.Spatial;
 using SceneGenerator.Core.Contracts;
 using SceneGenerator.Core.Models;
 using SceneGenerator.Desktop;
@@ -28,7 +29,11 @@ void Check(bool condition,string message){checks++;if(!condition)throw new Excep
 async Task Wait(Func<bool> condition,string label){for(int i=0;i<1000;i++){if(condition()){await Task.Delay(70);return;}await Task.Delay(15);}throw new Exception("Timeout: "+label);}
 if (args.Contains("--viewmodel-only"))
 {
- try { await RunViewModelChecks(); }
+ try
+ {
+  await RunViewModelChecks();
+  await ScenePlacementChecks.RunAsync(temp, Check);
+ }
  catch (Exception error) { failures.Add(error.ToString()); }
  Console.WriteLine(JsonSerializer.Serialize(new { checks, failures }, new JsonSerializerOptions { WriteIndented = true }));
  Directory.Delete(temp,true);
@@ -191,6 +196,86 @@ async Task Run(IClassicDesktopStyleApplicationLifetime desktop)
  var osmButton=main.GetLogicalDescendants().OfType<Button>().Single(b=>b.Content is string t&&t=="Территория OSM");
  Check(osmButton.IsEffectivelyVisible&&osmButton.Bounds.Width>100,"OSM entry remains visible at minimum main size");
  await Capture(main,"main-with-osm.png");
+
+ vm.IsThreeD = false;
+ vm.ObstacleCount = 20;
+ await vm.GenerateCommand.ExecuteAsync(null);
+ var tabs = main.GetVisualDescendants().OfType<TabControl>().Single();
+ tabs.SelectedIndex = 1;
+ await Wait(() => main.GetVisualDescendants().OfType<ScenePlacementPanel>().Any(p => p.IsEffectivelyVisible), "solver tab");
+ var panel = main.GetVisualDescendants().OfType<ScenePlacementPanel>().Single();
+ var calculate = panel.GetVisualDescendants().OfType<Button>().Single(b => b.Content is "Рассчитать");
+ Check(calculate.IsEffectivelyEnabled && ReferenceEquals(calculate.Command, vm.RadarPlacement.CalculateCommand), "solver button receives the selected 2D scene");
+ vm.RadarPlacement.RadarCount = 10;
+ vm.RadarPlacement.Radius = 5000;
+ await vm.RadarPlacement.CalculateCommand.ExecuteAsync(null);
+ Check(viewer.Placement is { } placed && ReferenceEquals(placed.Scene, viewer.Scene), "viewport binds the matching placement and coverage");
+ await Capture(main, "main-with-placement.png");
+ var radarSelector = main.FindControl<ComboBox>("RadarSelector")!;
+ Check(radarSelector.IsEffectivelyVisible, "radar selector is visible next to the scene");
+ radarSelector.SelectedIndex = 2;
+ await Wait(() => viewer.SelectedRadarIndex == 2, "2D selection reaches viewport");
+ Check(vm.RadarPlacement.SelectedRadarIndex == 2, "selecting a 2D radar updates the view model and viewport");
+ viewer.ZoomIn();
+ viewer.ZoomIn();
+ await Capture(main, "main-with-placement-zoomed.png");
+
+ vm.IsThreeD = true;
+ await vm.GenerateCommand.ExecuteAsync(null);
+ vm.RadarPlacement.RadarCount = 2;
+ vm.RadarPlacement.Radius = 3000;
+ vm.RadarPlacement.OpenSky = true;
+ vm.RadarPlacement.VerticalStep = 200;
+ vm.RadarPlacement.CoverageStep = 200;
+ Check(calculate.IsEffectivelyEnabled && viewer.Is3DActive, "selected 3D scene enables calculator and volume viewport");
+ await vm.RadarPlacement.CalculateCommand.ExecuteAsync(null);
+ Check(viewer.SpatialPlacement is { } spatial && ReferenceEquals(spatial.Scene, viewer.Scene) && spatial.Result.Coverage.CoveredVolume > 0,
+     "viewport binds the matching 3D volume and towers");
+ Check(viewer.HasShadowSlice && viewer.ShowRadioShadows, "a 3D result enables the radio shadow slice");
+ CheckRadioShadows();
+ await Wait(() => !viewer.IsBuildingShadowVolume, "3D shadow mesh computation completes");
+ Check(viewer.HasVolumetricShadows, "the viewport displays a 3D shadow mesh");
+ await Capture(main, "main-with-spatial-placement.png");
+ radarSelector.SelectedIndex = 1;
+ await Wait(() => viewer.SelectedRadarIndex == 1 && !viewer.IsBuildingShadowVolume, "selected radar shadow mesh");
+ Check(vm.RadarPlacement.SelectedRadarIndex == 1, "selecting a 3D radar updates the view model and viewport");
+ await Capture(main, "main-with-single-radar.png");
+ radarSelector.SelectedIndex = 0;
+ await Wait(() => viewer.SelectedRadarIndex == 0 && !viewer.IsBuildingShadowVolume, "combined radar shadow mesh");
+ viewer.RotateView(55, 12);
+ viewer.ZoomIn();
+ viewer.ZoomIn();
+ await Capture(main, "main-with-radio-shadows.png");
+ viewer.ShowCoverageVolume = false;
+ viewer.HeightScaleIndex = 2;
+ viewer.FitScene();
+ viewer.RotateView(30, -10);
+ viewer.ZoomIn();
+ viewer.ZoomIn();
+ Check(viewer.HasVolumetricShadows && !viewer.ShowShadowSlice, "shadows remain visible as a mesh when the slice and coverage dome are hidden");
+ await Capture(main, "main-with-volumetric-shadows.png");
+ viewer.ShowShadowSlice = true;
+ viewer.ShadowHeight = 24;
+ await Task.Delay(60);
+ Check(main.GetVisualDescendants().OfType<Slider>().Any(slider => slider.Value == 24),
+     "the shadow slice slider tracks elevation changes");
+}
+void CheckRadioShadows()
+{
+ var scene = new SpatialScene(new(0, 0, 20, 20), 0, 20,
+     new SpatialBuilding(new(1, 3, 4, 11), 0, 2), [new SpatialBuilding(new(6, 9, 8, 11), 0, 6)]);
+ var first = new SpatialRadar(new(1, 10, 5), 15, 3);
+ var second = new SpatialRadar(new(2, 3, 5), 15, 3);
+ var factory = typeof(SceneView).Assembly.GetType("SceneGenerator.Desktop.Controls.Rendering.SpatialRadioShadows")!
+     .GetMethod("Create", BindingFlags.Public | BindingFlags.Static)!;
+ Geometry? Slice(double height, params SpatialRadar[] radars) => (Geometry?)factory.Invoke(null, [scene, radars, height]);
+ var hidden = new Point(12, 10);
+ var ground = Slice(0, first);
+ Check(ground is not null && ground.FillContains(hidden), "wall casts a continuous shadow beyond its footprint");
+ Check(!ground!.FillContains(new Point(18, 10)) && !ground.FillContains(new Point(7, 10)),
+     "shadow is clipped to radar range and skips the building interior");
+ Check(Slice(8, first)?.FillContains(hidden) != true, "a ray above the wall is visible on the raised slice");
+ Check(Slice(0, first, second)?.FillContains(hidden) != true, "a second radar removes a shadow if it sees the same point");
 }
 async Task Capture(Window window,string name)
 {
@@ -201,7 +286,12 @@ async Task Capture(Window window,string name)
 }
 sealed class Folder(string path):IOutputFolderPicker{public Task<string?> PickFolderAsync()=>Task.FromResult<string?>(path);}
 sealed class Confirm:IConfirmationService{public Task<bool> ConfirmAsync(string title,string message)=>Task.FromResult(true);}
-sealed class Settings:ISettingsFilePicker{public Task<string?> PickOpenFileAsync()=>Task.FromResult<string?>(null);public Task<string?> PickSaveFileAsync()=>Task.FromResult<string?>(null);}
+sealed class Settings : ISettingsFilePicker, ISceneFilesPicker
+{
+ public Task<string?> PickOpenFileAsync() => Task.FromResult<string?>(null);
+ public Task<string?> PickSaveFileAsync() => Task.FromResult<string?>(null);
+ public Task<IReadOnlyList<string>> PickSceneFilesAsync() => Task.FromResult<IReadOnlyList<string>>([]);
+}
 sealed class SlowProvider:IOsmDataProvider
 {
  public async Task<OsmData> LoadAsync(OsmImportOptions options,CancellationToken token=default)

@@ -1,0 +1,29 @@
+{
+  "schemaVersion": "1.0",
+  "sceneId": "manual-check-4x4",
+  "mode": "2D",
+  "coordinateSystem": { "type": "localCartesian", "units": "meters", "xAxis": "east", "yAxis": "north", "zAxis": "up" },
+  "source": { "type": "manual" },
+  "bounds": { "min": { "x": 0, "y": 0, "z": 0 }, "max": { "x": 4000, "y": 4000, "z": 0 } },
+  "terrain": { "type": "flat", "elevation": 0 },
+  "objects": [
+    {
+      "id": "kii-001", "type": "kii",
+      "geometry": {
+        "type": "polygonPrism",
+        "footprint": { "outer": [ { "x": 1000, "y": 1000 }, { "x": 2000, "y": 1000 }, { "x": 2000, "y": 2000 }, { "x": 1000, "y": 2000 } ], "holes": [] },
+        "baseElevation": 0, "height": 0
+      }
+    },
+    {
+      "id": "obstacle-001", "type": "obstacle",
+      "geometry": {
+        "type": "polygonPrism",
+        "footprint": { "outer": [ { "x": 2400, "y": 1100 }, { "x": 2600, "y": 1100 }, { "x": 2600, "y": 1900 }, { "x": 2400, "y": 1900 } ], "holes": [] },
+        "baseElevation": 0, "height": 0
+      }
+    }
+  ],
+  "radarPlacementZones": [ { "id": "kii-placement-zone", "objectId": "kii-001", "surface": "roof", "allowedPositions": [ "outerBoundary", "center" ] } ],
+  "observationArea": { "type": "terrainSurface", "extent": "sceneBounds", "excludeObjectFootprints": true }
+}
