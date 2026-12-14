@@ -193,6 +193,24 @@ internal static class ScenePlacementChecks
             check(result.GetProperty("radars").GetArrayLength() == 2, "series export uses the chosen radar count");
         }
         check(modes.SetEquals(["2D", "3D"]), "the same export contains both modes");
+
+        // Only the third scene has an unbounded grid. Force its grid over the cell limit.
+        main.SelectedScene = main.Scenes[2];
+        placement.VerticalStep = 0.01m;
+        await placement.CalculateBatchCommand.ExecuteAsync(null);
+        check(placement.HasError && placement.HasBatchResults && !placement.HasResult,
+            "a failed recalculation does not expose a previous result for the selected scene");
+        var firstFolder = Path.GetDirectoryName(files[0]);
+        await placement.SaveBatchCommand.ExecuteAsync(null);
+        var retryFiles = Directory.GetFiles(directory, "*.solved.json", SearchOption.AllDirectories)
+            .Where(path => Path.GetDirectoryName(path) != firstFolder).Select(Path.GetFileName).ToHashSet();
+        check(retryFiles.SetEquals(["scene-0001.solved.json", "scene-0002.solved.json", "scene-0004.solved.json"]),
+            "partial export skips failed scenes and keeps the original scene numbers");
+        main.SelectedScene = main.Scenes[0];
+        placement.RadarCount = 1.5m;
+        await placement.CalculateBatchCommand.ExecuteAsync(null);
+        check(placement.HasError && placement.HasResult && placement.HasBatchResults,
+            "invalid settings do not discard results before a new series starts");
     }
 
     private static void CheckRangeDome(RadarPlacementResult3D result, Action<bool, string> check)
