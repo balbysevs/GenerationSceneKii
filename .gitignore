@@ -19,7 +19,8 @@ TestResults/
 # macOS
 .DS_Store
 
-# Generated scene files
+# Local scene files and settings
+/Input/
 Result/
 
 artifacts/

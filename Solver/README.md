@@ -16,27 +16,22 @@
 Она зависит от нашего ядра; обратной зависимости нет.
 [JSON 2D](docs/backend/json-2d.md) · [JSON 3D](docs/backend/json-3d.md).
 
-**`RadarPlacement.Console`** позволяет управлять программой через русское меню:
-загружать сцены и настройки, менять параметры, запускать и отменять расчёт,
-просматривать координаты и автоматически сохранять результаты в `Result/run-…/`.
-[Подробная инструкция по консоли](docs/backend/console.md).
+**`RadarPlacement.Console`** объединяет генерацию и решение сцен в одном меню.
+После генерации решатель открывается с готовой серией. По команде «Рассчитать»
+программа сохраняет решения в `Result/Solved` и печатает координаты радаров и покрытие.
+[Подробная инструкция по консоли](../Console/README.md).
 
 ## Запуск консольного приложения
 
-На Windows откройте **`Start-Console.cmd`** в корне проекта. Нужен .NET 8 SDK или новее.
+На Windows откройте **`Console/Start-Console.cmd`**. Нужен .NET 8 SDK или новее.
 Скрипт соберёт приложение и откроет меню.
 
-Для первого знакомства выберите **8** (готовый пример), затем **4** (расчёт) и
-**Enter** (все сцены). Результат автоматически сохранится. Пункт **5** показывает
-координаты радаров, **3** позволяет изменять параметры, **0** завершает работу.
-Во время расчёта **Ctrl+C** отменяет текущую серию и возвращает меню.
-Для проверки **3D** вместо пункта 8 выберите **10**, затем **4 → Enter**.
-Пункт **3 → 9** изменяет шаг покрытия по Z, шаг высот вышек и цену вышки 30 м.
+Выберите **1 — Генератор** и положите `settings.json` в показанную папку, либо **2 — Решатель для своих сцен** и положите туда JSON-сцены. Во время операции **Ctrl+C** отменяет текущую серию.
 
 После сборки можно запускать приложение из терминала:
 
 ```powershell
-dotnet run --project src/RadarPlacement.Console --configuration Release --no-build
+dotnet run --project ../Console/src/RadarPlacement.Console --configuration Release --no-build
 ```
 
 В Visual Studio выберите `RadarPlacement.Console` запускаемым проектом.
@@ -48,7 +43,7 @@ dotnet run --project src/RadarPlacement.Console --configuration Release --no-bui
 | [`src/RadarPlacement.Core`](src/RadarPlacement.Core/) | Геометрия, сетки 2D и 3D, видимость и поиск максимального покрытия. |
 | [`src/RadarPlacement.Services`](src/RadarPlacement.Services/) | Параметры, сцены, запуск расчёта, результаты и состояние сеанса. |
 | [`src/RadarPlacement.Serialization`](src/RadarPlacement.Serialization/) | Чтение сцен и настроек, запись результатов, требования к JSON. |
-| [`src/RadarPlacement.Console`](src/RadarPlacement.Console/) | `Program`, подключение зависимостей через `Bootstrap`, команды и вывод в терминал. |
+| [`Console`](../Console/) | `Program`, экраны генерации и расчёта, пакетный запуск и вывод в терминал. |
 | [`tests`](tests/), [`examples`](examples/) | Исполняемые проверки и готовые входные JSON. |
 
 [Границы слоёв и правила расширения](docs/backend/architecture.md).
@@ -78,7 +73,7 @@ dotnet run --project src/RadarPlacement.Console --configuration Release --no-bui
 dotnet build ../GenerationSceneKii.sln --configuration Release --disable-build-servers -m:1
 dotnet run --project tests/RadarPlacement.Core.Checks --configuration Release --no-build
 dotnet run --project tests/RadarPlacement.Serialization.Checks --configuration Release --no-build
-dotnet run --project tests/RadarPlacement.Console.Checks --configuration Release --no-build
+dotnet run --project ../Console/tests/RadarPlacement.Console.Checks --configuration Release --no-build
 dotnet run --project tests/RadarPlacement.Services.Checks --configuration Release --no-build
 ```
 
@@ -91,10 +86,9 @@ MSBuild; в текущем окружении этот вариант прошё
 и 30 объёмных сцен, сверяемых с полным перебором. Обычный `dotnet test` эти проверки не запускает.
 Отдельный проект `RadarPlacement.Serialization.Checks` содержит 29 сценариев JSON,
 включая проверку файла, созданного настоящим экспортёром первой команды.
-`RadarPlacement.Console.Checks` добавляет 29 сценариев меню, расчёта, сохранения и DI,
-включая запуск настоящего процесса консоли и меню с подменяемыми сервисами.
+`RadarPlacement.Console.Checks` проверяет переход от генерации к расчёту, поиск файлов,
+пакетный запуск, сохранение результатов и вывод в терминал.
 Ещё 11 сценариев проверяют сервисы, внедрение ядра и архитектурные границы.
-Всего — 97 сценариев в четырёх проектах проверок, включая смешанные серии 2D/3D.
 
 Общее решение `GenerationSceneKii.sln` находится в корне SceneGen.
 Сам проект библиотеки находится в `src/RadarPlacement.Core/RadarPlacement.Core.csproj`.

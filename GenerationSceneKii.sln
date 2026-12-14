@@ -1,14 +1,16 @@
 
 Microsoft Visual Studio Solution File, Format Version 12.00
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SceneGenerator.Console", "SceneGenerator.Console\SceneGenerator.Console.csproj", "{80D4CEDB-35D0-4262-839D-6E305F39327E}"
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Generator", "Generator", "{B583C30A-C5CB-4E0C-9C3F-260F79E8ED88}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SceneGenerator.Core", "SceneGenerator.Core\SceneGenerator.Core.csproj", "{066C9388-91E7-46C7-8E97-8143A2CCC18B}"
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Console", "Console", "{9D8135C1-A4B2-4A20-9800-748AABF0EC13}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SceneGenerator.Serialization", "SceneGenerator.Serialization\SceneGenerator.Serialization.csproj", "{3ED980B4-41D3-4E4B-9194-4280A8F80B4A}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SceneGenerator.Core", "Generator\SceneGenerator.Core\SceneGenerator.Core.csproj", "{066C9388-91E7-46C7-8E97-8143A2CCC18B}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SceneGenerator.Desktop", "SceneGenerator.Desktop\SceneGenerator.Desktop.csproj", "{D761FBF3-9062-4516-BAFF-33FD5FB442D0}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SceneGenerator.Serialization", "Generator\SceneGenerator.Serialization\SceneGenerator.Serialization.csproj", "{3ED980B4-41D3-4E4B-9194-4280A8F80B4A}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SceneGenerator.OpenStreetMap", "SceneGenerator.OpenStreetMap\SceneGenerator.OpenStreetMap.csproj", "{20D191F6-9133-4F10-A014-A087671D697B}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SceneGenerator.Desktop", "Generator\SceneGenerator.Desktop\SceneGenerator.Desktop.csproj", "{D761FBF3-9062-4516-BAFF-33FD5FB442D0}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SceneGenerator.OpenStreetMap", "Generator\SceneGenerator.OpenStreetMap\SceneGenerator.OpenStreetMap.csproj", "{20D191F6-9133-4F10-A014-A087671D697B}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Solver", "Solver", "{57431586-1531-447C-A102-A56106F171B1}"
 	ProjectSection(SolutionItems) = preProject
@@ -24,9 +26,9 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RadarPlacement.Services", "
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RadarPlacement.Core", "Solver\src\RadarPlacement.Core\RadarPlacement.Core.csproj", "{E5B542B5-3D78-4A70-83AF-DF529DEDD007}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RadarPlacement.Console", "Solver\src\RadarPlacement.Console\RadarPlacement.Console.csproj", "{9A129D2E-1985-41F6-81F0-A0EA153AC08D}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RadarPlacement.Console", "Console\src\RadarPlacement.Console\RadarPlacement.Console.csproj", "{9A129D2E-1985-41F6-81F0-A0EA153AC08D}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RadarPlacement.Console.Checks", "Solver\tests\RadarPlacement.Console.Checks\RadarPlacement.Console.Checks.csproj", "{D1214932-9C8B-4B46-B7DE-EAD2BC5D6B19}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RadarPlacement.Console.Checks", "Console\tests\RadarPlacement.Console.Checks\RadarPlacement.Console.Checks.csproj", "{D1214932-9C8B-4B46-B7DE-EAD2BC5D6B19}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RadarPlacement.Core.Checks", "Solver\tests\RadarPlacement.Core.Checks\RadarPlacement.Core.Checks.csproj", "{94052758-8CBB-44F7-9BE9-1F5E457BDEB3}"
 EndProject
@@ -44,18 +46,6 @@ Global
 		Release|x86 = Release|x86
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
-		{80D4CEDB-35D0-4262-839D-6E305F39327E}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{80D4CEDB-35D0-4262-839D-6E305F39327E}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{80D4CEDB-35D0-4262-839D-6E305F39327E}.Debug|x64.ActiveCfg = Debug|Any CPU
-		{80D4CEDB-35D0-4262-839D-6E305F39327E}.Debug|x64.Build.0 = Debug|Any CPU
-		{80D4CEDB-35D0-4262-839D-6E305F39327E}.Debug|x86.ActiveCfg = Debug|Any CPU
-		{80D4CEDB-35D0-4262-839D-6E305F39327E}.Debug|x86.Build.0 = Debug|Any CPU
-		{80D4CEDB-35D0-4262-839D-6E305F39327E}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{80D4CEDB-35D0-4262-839D-6E305F39327E}.Release|Any CPU.Build.0 = Release|Any CPU
-		{80D4CEDB-35D0-4262-839D-6E305F39327E}.Release|x64.ActiveCfg = Release|Any CPU
-		{80D4CEDB-35D0-4262-839D-6E305F39327E}.Release|x64.Build.0 = Release|Any CPU
-		{80D4CEDB-35D0-4262-839D-6E305F39327E}.Release|x86.ActiveCfg = Release|Any CPU
-		{80D4CEDB-35D0-4262-839D-6E305F39327E}.Release|x86.Build.0 = Release|Any CPU
 		{066C9388-91E7-46C7-8E97-8143A2CCC18B}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{066C9388-91E7-46C7-8E97-8143A2CCC18B}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{066C9388-91E7-46C7-8E97-8143A2CCC18B}.Debug|x64.ActiveCfg = Debug|Any CPU
@@ -205,12 +195,16 @@ Global
 		HideSolutionNode = FALSE
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
+		{066C9388-91E7-46C7-8E97-8143A2CCC18B} = {B583C30A-C5CB-4E0C-9C3F-260F79E8ED88}
+		{3ED980B4-41D3-4E4B-9194-4280A8F80B4A} = {B583C30A-C5CB-4E0C-9C3F-260F79E8ED88}
+		{D761FBF3-9062-4516-BAFF-33FD5FB442D0} = {B583C30A-C5CB-4E0C-9C3F-260F79E8ED88}
+		{20D191F6-9133-4F10-A014-A087671D697B} = {B583C30A-C5CB-4E0C-9C3F-260F79E8ED88}
 		{9DC39197-DD94-4AE5-A3E8-EA0D707A8E83} = {57431586-1531-447C-A102-A56106F171B1}
 		{4CA3F2DA-F166-4ADD-882F-4272212E23D0} = {57431586-1531-447C-A102-A56106F171B1}
 		{B5FD4E38-D001-4EA9-9763-2D313899A5D7} = {57431586-1531-447C-A102-A56106F171B1}
 		{E5B542B5-3D78-4A70-83AF-DF529DEDD007} = {57431586-1531-447C-A102-A56106F171B1}
-		{9A129D2E-1985-41F6-81F0-A0EA153AC08D} = {57431586-1531-447C-A102-A56106F171B1}
-		{D1214932-9C8B-4B46-B7DE-EAD2BC5D6B19} = {9DC39197-DD94-4AE5-A3E8-EA0D707A8E83}
+		{9A129D2E-1985-41F6-81F0-A0EA153AC08D} = {9D8135C1-A4B2-4A20-9800-748AABF0EC13}
+		{D1214932-9C8B-4B46-B7DE-EAD2BC5D6B19} = {9D8135C1-A4B2-4A20-9800-748AABF0EC13}
 		{94052758-8CBB-44F7-9BE9-1F5E457BDEB3} = {9DC39197-DD94-4AE5-A3E8-EA0D707A8E83}
 		{72A85839-6A6A-4C33-8906-BA984F072FE8} = {9DC39197-DD94-4AE5-A3E8-EA0D707A8E83}
 		{4921B35C-7BE5-4615-98EB-39C2FE9F521B} = {9DC39197-DD94-4AE5-A3E8-EA0D707A8E83}

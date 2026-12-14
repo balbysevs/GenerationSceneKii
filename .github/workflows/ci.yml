@@ -2,9 +2,9 @@ name: .NET CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, SolverScenekii]
   pull_request:
-    branches: [main]
+    branches: [main, SolverScenekii]
   workflow_dispatch:
 
 permissions:
@@ -23,7 +23,13 @@ jobs:
           dotnet-version: '8.0.x'
       - name: Build solution
         run: dotnet build GenerationSceneKii.sln --configuration Release
+      - name: Check solver and unified console
+        run: |
+          dotnet run --project Solver/tests/RadarPlacement.Core.Checks --configuration Release --no-build
+          dotnet run --project Solver/tests/RadarPlacement.Services.Checks --configuration Release --no-build
+          dotnet run --project Solver/tests/RadarPlacement.Serialization.Checks --configuration Release --no-build
+          dotnet run --project Console/tests/RadarPlacement.Console.Checks --configuration Release --no-build
       - name: Check OSM import and scene export
-        run: dotnet run --project tests/SceneGenerator.OpenStreetMap.Checks --configuration Release
+        run: dotnet run --project Generator/tests/SceneGenerator.OpenStreetMap.Checks --configuration Release
       - name: Check import window logic without GUI
-        run: dotnet run --project tests/SceneGenerator.OpenStreetMap.DesktopChecks --configuration Release -- --viewmodel-only
+        run: dotnet run --project Generator/tests/SceneGenerator.OpenStreetMap.DesktopChecks --configuration Release -- --viewmodel-only

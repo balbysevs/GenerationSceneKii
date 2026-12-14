@@ -35,7 +35,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-dotnet publish "$task_root/SceneGenerator.Desktop/SceneGenerator.Desktop.csproj" \
+dotnet publish "$task_root/Generator/SceneGenerator.Desktop/SceneGenerator.Desktop.csproj" \
     -c Release -r "$task_rid" --self-contained true \
     -p:UseAppHost=true -p:PublishTrimmed=false -p:PublishSingleFile=false \
     -p:DebugType=None -p:DebugSymbols=false \
@@ -44,7 +44,7 @@ dotnet publish "$task_root/SceneGenerator.Desktop/SceneGenerator.Desktop.csproj"
 
 mkdir -p "$task_stage/SceneGen.app/Contents/Resources"
 cp "$task_root/packaging/macos/Info.plist" "$task_stage/SceneGen.app/Contents/Info.plist"
-cp "$task_root/SceneGenerator.Desktop/Assets/SceneGen.icns" "$task_stage/SceneGen.app/Contents/Resources/SceneGen.icns"
+cp "$task_root/Generator/SceneGenerator.Desktop/Assets/SceneGen.icns" "$task_stage/SceneGen.app/Contents/Resources/SceneGen.icns"
 printf 'APPL????' > "$task_stage/SceneGen.app/Contents/PkgInfo"
 chmod +x "$task_stage/SceneGen.app/Contents/MacOS/SceneGenerator.Desktop"
 /usr/bin/plutil -lint "$task_stage/SceneGen.app/Contents/Info.plist"

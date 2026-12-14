@@ -34,8 +34,8 @@ Intel-сборка предусмотрена скриптом, но здесь 
 
 ## Файлы оформления
 
-- `SceneGenerator.Desktop/Assets/scenegen.png` — исходный логотип, используется в окне и как иконка окна.
-- `SceneGenerator.Desktop/Assets/SceneGen.icns` — иконка Finder и Dock с размерами от 16 до 1024 пикселей.
+- `Generator/SceneGenerator.Desktop/Assets/scenegen.png` — исходный логотип, используется в окне и как иконка окна.
+- `Generator/SceneGenerator.Desktop/Assets/SceneGen.icns` — иконка Finder и Dock с размерами от 16 до 1024 пикселей.
 - `packaging/macos/Info.plist` — название, идентификатор и версия приложения.
 - `packaging/macos/Entitlements.plist` — разрешение JIT для .NET.
 

@@ -1,4 +1,4 @@
-<img src="SceneGenerator.Desktop/Assets/scenegen.png" alt="Логотип SceneGen" width="96">
+<img src="Generator/SceneGenerator.Desktop/Assets/scenegen.png" alt="Логотип SceneGen" width="96">
 
 # SceneGen
 
@@ -16,8 +16,7 @@
 ## Запуск готовой сборки
 
 Локальная сборка для Windows x64 запускается через `artifacts/windows/SceneGen/SceneGen.exe`.
-В соседних папках `SceneGenerator.Console` и `RadarPlacement.Console` лежат готовые
-консольные приложения. Оставьте библиотеки в папках приложений.
+Единую консоль из исходников запускает [Console/Start-Console.cmd](Console/Start-Console.cmd).
 
 **[Скачать SceneGen для Windows и macOS](https://github.com/balbysevs/GenerationSceneKii/releases/latest)**. В разделе Assets выберите архив для своей системы.
 
@@ -60,21 +59,21 @@
 
 ```sh
 dotnet build GenerationSceneKii.sln
-dotnet run --project SceneGenerator.Desktop
+dotnet run --project Generator/SceneGenerator.Desktop
 ```
 
-Для генерации через консоль используйте [пример настроек](SceneGenerator.Console/settings.json) или укажите свой JSON:
+Для запуска единой консоли из корня проекта выполните:
 
 ```sh
-dotnet run --project SceneGenerator.Console -- SceneGenerator.Console/settings.json
+dotnet run --project Console/src/RadarPlacement.Console
 ```
 
-Консоль сохраняет по одному JSON на сцену в новую папку `Result/run-…/`.
+**Генератор** читает `Input/Generator/settings.json` и сохраняет сцены в `Result/Generated`. После генерации открывается решатель с готовой серией. **Решатель** запускается по команде «Рассчитать», печатает сводку и сохраняет JSON в `Result/Solved`. Для запуска со своими сценами положите их в `Input/Solver/Scenes` и откройте решатель из главного меню. [Инструкция и форматы входных файлов](Console/README.md).
 
 Для расчёта серии передайте настройки решателя и пути к сценам. В одной серии могут быть 2D- и 3D-сцены.
 
 ```bash
-dotnet run --project Solver/src/RadarPlacement.Console -- --batch solver-settings.json scene-2d.json scene-3d.json
+dotnet run --project Console/src/RadarPlacement.Console -- --batch solver-settings.json scene-2d.json scene-3d.json
 ```
 
 Результаты также сохраняются в `Result/run-…/`. См. [пример настроек 3D](Solver/examples/solver-settings-3d.json).
@@ -92,14 +91,11 @@ dotnet run --project Solver/src/RadarPlacement.Console -- --batch solver-setting
 
 | Проект | Назначение |
 | --- | --- |
-| [`SceneGenerator.Core`](SceneGenerator.Core/) | Модели сцен, геометрия, проверка параметров и генерация. |
-| [`SceneGenerator.OpenStreetMap`](SceneGenerator.OpenStreetMap/) | Загрузка данных OSM, обработка контуров и преобразование координат. |
-| [`SceneGenerator.Serialization`](SceneGenerator.Serialization/) | Чтение настроек и экспорт сцен в JSON. |
-| [`SceneGenerator.Desktop`](SceneGenerator.Desktop/) | Оконное приложение на Avalonia, просмотр сцен и запуск решателя 2D и 3D. |
-| [`SceneGenerator.Console`](SceneGenerator.Console/) | Генерация и сохранение сцен из терминала. |
-| [`Solver`](Solver/README.md) | Ядро, сервисы, JSON и консоль решателя размещены в отдельных проектах в `Solver/src`. |
+| [`Generator`](Generator/) | Генерация сцен, импорт OpenStreetMap, экспорт JSON и приложение Avalonia. |
+| [`Solver`](Solver/) | Расчёт размещения радаров и покрытия 2D/3D, чтение сцен и запись решений. |
+| [`Console`](Console/) | Единая консоль генерации и решения сцен. |
 
-Оконное и консольное приложения используют общие модели и генератор. Случайная генерация и импорт OSM предоставляют сцены через интерфейс [`ISceneSource`](SceneGenerator.Core/Contracts/ISceneSource.cs).
+Оконное и консольное приложения используют общие модели и генератор. Случайная генерация и импорт OSM предоставляют сцены через интерфейс [`ISceneSource`](Generator/SceneGenerator.Core/Contracts/ISceneSource.cs).
 
 ## JSON для решателя
 
