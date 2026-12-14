@@ -14,7 +14,7 @@ fi
 task_stage="$(mktemp -d "$task_output/.scenegen-build.XXXXXX")"
 trap 'rm -rf "$task_stage"' EXIT
 
-dotnet publish "$task_root/SceneGenerator.Desktop/SceneGenerator.Desktop.csproj" \
+dotnet publish "$task_root/Generator/SceneGenerator.Desktop/SceneGenerator.Desktop.csproj" \
     -c Release -r win-x64 --self-contained true \
     -p:UseAppHost=true -p:PublishTrimmed=false -p:PublishSingleFile=false \
     -p:DebugType=None -p:DebugSymbols=false \

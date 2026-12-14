@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using RadarPlacement.Serialization;
@@ -46,7 +45,6 @@ internal static class ResultChecks
         Require(!solver.TryGetProperty("coverageGrid", out _), "Большая карта должна быть опциональной.");
         Require(solver.GetProperty("coverage").GetProperty("coveredCellCount").GetInt32() == result.Coverage.CoveredCellCount, "Неверные показатели.");
         Require(new SolverSettingsJson().Parse(solver.GetProperty("settings").GetRawText()) == Settings(), "Настройки нельзя воспроизвести.");
-        File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "sample-result-2d.json"), json + Environment.NewLine, new UTF8Encoding(false));
     }
 
     /// <summary>Проверяет уникальность идентификаторов радаров, в том числе при совпадающих позициях.</summary>

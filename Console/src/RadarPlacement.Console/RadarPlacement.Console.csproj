@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <RollForward>Major</RollForward>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <RootNamespace>RadarPlacement.ConsoleApp</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../Generator/SceneGenerator.Serialization/SceneGenerator.Serialization.csproj" />
+    <Content Include="../../../Generator/examples/generator-settings.json" Link="Demo/generator-settings.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <ProjectReference Include="../../../Solver/src/RadarPlacement.Serialization/RadarPlacement.Serialization.csproj" />
+    <InternalsVisibleTo Include="RadarPlacement.Console.Checks" />
+  </ItemGroup>
+</Project>
