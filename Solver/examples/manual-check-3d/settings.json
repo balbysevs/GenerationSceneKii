@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "1.0",
+  "mode": "3D",
+  "radarCount": 1,
+  "radius": 3000,
+  "discretization": {
+    "candidateStep": 100,
+    "coverageStep": 5000
+  },
+  "spatial": {
+    "verticalCoverageStep": 10,
+    "towerHeightStep": 30,
+    "towerCostAt30Meters": 400000
+  }
+}
