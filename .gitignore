@@ -1,0 +1,25 @@
+# Build results
+bin/
+obj/
+
+# JetBrains Rider and Visual Studio
+.idea/
+.vs/
+_ReSharper.Caches/
+*.user
+*.suo
+riderModule.iml
+
+# NuGet packages
+packages/
+
+# Test results
+TestResults/
+
+# macOS
+.DS_Store
+
+# Generated scene files
+Result/
+
+artifacts/

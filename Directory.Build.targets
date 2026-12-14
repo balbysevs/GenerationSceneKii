@@ -1,0 +1,10 @@
+<Project>
+  <!-- Avalonia 12.1.4 analyzers require Roslyn 4.14, included in SDK 9.0.300 and later. -->
+  <Target Name="RemoveIncompatibleAvaloniaAnalyzers"
+          BeforeTargets="CoreCompile"
+          Condition="'$(NETCoreSdkVersion)' != '' and $([MSBuild]::VersionLessThan('$(NETCoreSdkVersion)', '9.0.300'))">
+    <ItemGroup>
+      <Analyzer Remove="@(Analyzer)" Condition="'%(Analyzer.NuGetPackageId)' == 'Avalonia'" />
+    </ItemGroup>
+  </Target>
+</Project>
