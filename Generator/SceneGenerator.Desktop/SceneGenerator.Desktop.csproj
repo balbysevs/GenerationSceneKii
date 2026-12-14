@@ -5,9 +5,9 @@
     <RollForward>Major</RollForward>
     <Nullable>enable</Nullable>
     <AvaloniaNameGeneratorIsEnabled>false</AvaloniaNameGeneratorIsEnabled>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Product>SceneGen</Product>
-    <Description>Генератор пространственных сцен</Description>
+    <Description>Генератор пространственных сцен и решатель 2D/3D</Description>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon Condition="'$(RuntimeIdentifier)' == 'win-x64'">../../packaging/windows/SceneGen.ico</ApplicationIcon>
   </PropertyGroup>

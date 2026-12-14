@@ -56,6 +56,14 @@ public partial class ScenePlacementViewModel
                     SolverSettingsJson.Validate(value);
                     return value;
                 });
+            // Новая серия заменяет предыдущую только после проверки всех параметров.
+            // При отмене или ошибке в экспорт попадут только завершённые сцены этого запуска.
+            cancellationToken.ThrowIfCancellationRequested();
+            _results.Clear();
+            Placement = null;
+            OnPropertyChanged(nameof(HasBatchResults));
+            OnPropertyChanged(nameof(HasExportableResults));
+
             int current = 0;
             foreach (var input in inputs)
             {
@@ -106,7 +114,9 @@ public partial class ScenePlacementViewModel
     private async Task SaveBatchAsync()
     {
         if (!CanSaveBatch()) return;
-        var results = _scenes.Where(_results.ContainsKey).Select(scene => _results[scene]).ToArray();
+        var results = _scenes.Select((scene, index) => (Number: index + 1, Scene: scene))
+            .Where(item => _results.ContainsKey(item.Scene))
+            .Select(item => (item.Number, Result: _results[item.Scene])).ToArray();
         bool includeCoverage = IncludeCoverageGrid;
         IsSaving = true;
         Error = string.Empty;
@@ -119,12 +129,11 @@ public partial class ScenePlacementViewModel
             Directory.CreateDirectory(directory);
             int saved = 0;
             var errors = new List<string>();
-            for (int i = 0; i < results.Length; i++)
+            foreach (var (number, result) in results)
             {
-                var result = results[i];
                 try
                 {
-                    await _service.SaveAsync(result, Path.Combine(directory, $"scene-{i + 1:D4}.solved.json"), includeCoverage);
+                    await _service.SaveAsync(result, Path.Combine(directory, $"scene-{number:D4}.solved.json"), includeCoverage);
                     saved++;
                 }
                 catch (Exception error) when (IsSettingsFileError(error))
