@@ -149,6 +149,26 @@ var multiDto = mapper.ToDto(multi, new SceneSourceDto { Type = "openstreetmap" }
 Check(multiDto.SchemaVersion == "1.1" && multiDto.RadarPlacementZones.Count == 2 &&
     multiDto.RadarPlacementZones.Select(z => z.ObjectId).SequenceEqual(multi.KiiObjects.Select(o => o.Id)) &&
     multiDto.RadarPlacementZones.Select(z => z.Id).Distinct().Count() == 2, "Multi export contains distinct placement zones per KII");
+// Проверяем сохранность контуров при обмене между импортом OSM и просмотрщиком сцен.
+object[] rotated = [new { lat = .001, lon = -.002 }, new { lat = .002, lon = -.001 },
+    new { lat = .001, lon = 0d }, new { lat = 0d, lon = -.001 }, new { lat = .001, lon = -.002 }];
+object[] concave = [new { lat = -.003, lon = -.003 }, new { lat = -.003, lon = -.001 },
+    new { lat = -.002, lon = -.001 }, new { lat = -.002, lon = -.002 },
+    new { lat = -.001, lon = -.002 }, new { lat = -.001, lon = -.003 }, new { lat = -.003, lon = -.003 }];
+foreach (var mode in new[] { SceneMode.TwoD, SceneMode.ThreeD })
+{
+    var complex = Parse(Json(Way(101, rotated), Way(102, concave), relation), options with { Mode = mode });
+    var original = new OsmSceneSource(complex, new[] { "way/101", "way/102" }).GetScenes().Single();
+    string json = new JsonSceneExporter(new SceneSourceDto { Type = "openstreetmap" }).Serialize(original);
+    var restored = new JsonSceneImporter().Parse(json).Scene;
+    Check(restored.Mode == mode && restored.KiiObjects.Count == 2 && restored.Objects.Count == 3, "OSM roles and count");
+    Check(restored.Objects[1].Geometry.Footprint.Outer.Count == 6 &&
+        restored.Objects[2].Geometry.Footprint.Holes.Count == 1, "Concave footprint and courtyard");
+    Check(original.Objects.Zip(restored.Objects).All(pair => pair.First.Id == pair.Second.Id &&
+        pair.First.Geometry.Footprint.Outer.SequenceEqual(pair.Second.Geometry.Footprint.Outer) &&
+        pair.First.Geometry.Height == pair.Second.Geometry.Height), "OSM vertices and heights survive scene roundtrip");
+}
+
 var singleDto = mapper.ToDto(scene, new SceneSourceDto { Type = "openstreetmap" });
 Check(singleDto.SchemaVersion == "1.0" && singleDto.RadarPlacementZones.Single().Id == "kii-placement-zone", "Single KII contract unchanged");
 
@@ -266,6 +286,16 @@ if (args.Contains("--input"))
         elapsedMilliseconds = timer.ElapsedMilliseconds
     }));
     Check(actualScene.Objects[0].Id == kiiId, "Real input preserves selected KII");
+}
+
+int inputIndex = Array.IndexOf(args, "--check-import");
+if (inputIndex >= 0)
+{
+    if (inputIndex + 1 >= args.Length) throw new ArgumentException("Укажите файл после --check-import.");
+    var data = await new OsmImportService(new FileOsmDataProvider(args[inputIndex + 1])).LoadAsync(new OsmImportOptions());
+    Console.WriteLine($"Imported buildings: {data.Buildings.Count}, warnings: {data.Issues.Count}");
+    Console.WriteLine($"Outside area: {data.Issues.Count(issue => issue.Contains("выходит за границы участка"))}");
+    Check(data.Buildings.Count > 0, "Import contains buildings");
 }
 
 if (args.Contains("--live"))

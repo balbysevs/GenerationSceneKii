@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
@@ -26,10 +27,50 @@ public partial class OsmImportViewModel : ViewModelBase
     public event Action<ISceneSource>? SceneReady;
 
     [ObservableProperty] private string _overpassEndpoint = OverpassDataProvider.DefaultEndpoint.ToString();
-    [ObservableProperty] private decimal? _latitude = 57.6261m;
-    [ObservableProperty] private decimal? _longitude = 39.8845m;
+    [ObservableProperty] private string _latitudeText = "57.6261";
+    [ObservableProperty] private string _longitudeText = "39.8845";
     [ObservableProperty] private decimal? _areaLength = 1000m;
     [ObservableProperty] private decimal? _areaWidth = 1000m;
+
+    public decimal? Latitude
+    {
+        get => ParseCoordinate(LatitudeText);
+        set => LatitudeText = value?.ToString(CultureInfo.InvariantCulture) ?? "";
+    }
+
+    public decimal? Longitude
+    {
+        get => ParseCoordinate(LongitudeText);
+        set => LongitudeText = value?.ToString(CultureInfo.InvariantCulture) ?? "";
+    }
+
+    // В ссылках OSM разделитель — точка, в русской раскладке часто вводят запятую.
+    private static decimal? ParseCoordinate(string? text) =>
+        decimal.TryParse(text?.Trim().Replace(',', '.'), NumberStyles.AllowLeadingSign |
+            NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var value) ? value : null;
+
+    public bool AreaChanged => _document is { Options: var loaded } &&
+        (Latitude != (decimal)loaded.Latitude || Longitude != (decimal)loaded.Longitude ||
+         AreaLength != (decimal)loaded.Length || AreaWidth != (decimal)loaded.Width);
+
+    public string PreviewCaption => _document is null ? "Введите координаты и нажмите «Загрузить из OSM»."
+        : AreaChanged ? "Показан прежний участок. Для новых координат и размеров нажмите «Загрузить из OSM»."
+        : $"Центр карты · {_document.Options.Latitude:F6}° · {_document.Options.Longitude:F6}°";
+
+    partial void OnLatitudeTextChanged(string value) { OnPropertyChanged(nameof(Latitude)); RefreshArea(); }
+    partial void OnLongitudeTextChanged(string value) { OnPropertyChanged(nameof(Longitude)); RefreshArea(); }
+    partial void OnAreaLengthChanged(decimal? value) => RefreshArea();
+    partial void OnAreaWidthChanged(decimal? value) => RefreshArea();
+
+    private void RefreshArea()
+    {
+        OnPropertyChanged(nameof(AreaChanged));
+        OnPropertyChanged(nameof(PreviewCaption));
+        OnPropertyChanged(nameof(CreateSceneHint));
+        CreateSceneCommand.NotifyCanExecuteChanged();
+        SaveProjectCommand.NotifyCanExecuteChanged();
+    }
+
     [ObservableProperty] private decimal? _floorHeight = 3m;
     [ObservableProperty] private decimal? _defaultHeight = 12m;
     [ObservableProperty] private bool _isThreeD = true;
@@ -75,15 +116,15 @@ public partial class OsmImportViewModel : ViewModelBase
         CreateSceneCommand.NotifyCanExecuteChanged();
     }
 
-    public string CreateSceneHint => _document is null
+    public string CreateSceneHint => AreaChanged ? PreviewCaption : _document is null
         ? "Сначала загрузите здания или откройте проект импорта."
         : KiiCount == 0
             ? "Отметьте хотя бы одно здание галочкой «КИИ»."
             : $"Выбрано КИИ: {KiiCount}. Нажмите «Использовать сцену» для перехода к просмотру.";
 
     public bool CanEdit => !IsBusy;
-    private bool CanSaveProject => !IsBusy && _document is not null && _pickSaveFile is not null;
-    private bool CanCreate => !IsBusy && _document is not null && KiiCount > 0;
+    private bool CanSaveProject => !IsBusy && !AreaChanged && _document is not null && _pickSaveFile is not null;
+    private bool CanCreate => !IsBusy && !AreaChanged && _document is not null && KiiCount > 0;
 
     public OsmImportViewModel(IOsmDataProvider onlineProvider, Func<Task<string?>> pickFile, Func<Task<string?>>? pickSaveFile = null, Func<IOsmDataProvider>? onlineProviderFactory = null)
     {
@@ -115,7 +156,8 @@ public partial class OsmImportViewModel : ViewModelBase
 
     private OsmImportOptions ReadOptions() => new()
     {
-        Latitude = Read(Latitude, "Широта"), Longitude = Read(Longitude, "Долгота"),
+        Latitude = (double)(Latitude ?? throw new ArgumentException("Введите широту числом с точкой или запятой.")),
+        Longitude = (double)(Longitude ?? throw new ArgumentException("Введите долготу числом с точкой или запятой.")),
         Length = Read(AreaLength, "Длина участка"), Width = Read(AreaWidth, "Ширина участка"),
         FloorHeight = Read(FloorHeight, "Высота этажа"), DefaultHeight = Read(DefaultHeight, "Высота по умолчанию"),
         Mode = IsThreeD ? SceneMode.ThreeD : SceneMode.TwoD
@@ -164,9 +206,7 @@ public partial class OsmImportViewModel : ViewModelBase
                 $"Предупреждений: {document.Issues.Count}. Рельеф ровный, крыши плоские; building:part не моделируются.\n" +
                 string.Join("\n", document.Issues.Take(12)) + (document.Issues.Count > 12 ? "\n…" : "");
             StatusText = "Отметьте хотя бы одно здание галочкой «КИИ». Изменения центра и размеров применяются при следующей загрузке.";
-            OnPropertyChanged(nameof(CreateSceneHint));
-            CreateSceneCommand.NotifyCanExecuteChanged();
-            SaveProjectCommand.NotifyCanExecuteChanged();
+            RefreshArea();
         }
         catch (OperationCanceledException) { StatusText = "Загрузка отменена. Прежний результат сохранён."; }
         catch (Exception error) when (error is ArgumentException or FormatException or JsonException or IOException or

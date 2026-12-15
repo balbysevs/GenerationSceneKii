@@ -148,7 +148,7 @@ public partial class ScenePlacementViewModel : ViewModelBase
     public string SceneAvailability => _scene switch
     {
         null => "Выберите сцену из списка справа.",
-        { KiiObjects.Count: not 1 } => "Для расчёта нужен один прямоугольный КИИ.",
+        { KiiObjects.Count: not 1 } => $"Выбрано КИИ: {_scene.KiiObjects.Count}. Решатель поддерживает один КИИ и только прямоугольные контуры вдоль осей. Сцену можно просматривать и сохранять.",
         _ => $"{_scene.Id} · {(IsSpatialScene ? "3D" : "2D")}"
     };
 

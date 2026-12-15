@@ -466,27 +466,21 @@ public partial class MainViewModel : ViewModelBase
 
             outputFolder = Path.GetFullPath(outputFolder);
             StatusText = "Сохранение сцен…";
+            string? lastFile = null;
             await Task.Run(() =>
             {
-
                 foreach (var item in exports)
                 {
-                    string path = Path.Combine(outputFolder, item.FileName);
-                    if (File.Exists(path) || Directory.Exists(path))
-                    {
-                        throw new IOException($"«{item.FileName}» уже существует. Выберите другую папку.");
-                    }
-                }
-
-                foreach (var item in exports)
-                {
-                    string path = Path.Combine(outputFolder, item.FileName);
+                    string path = GetAvailableScenePath(outputFolder, item.FileName);
                     if (item.Json is { } json) JsonSceneExporter.ExportJson(json, path);
                     else new JsonSceneExporter(item.Source).Export(item.Scene, path);
+                    lastFile = path;
                     savedCount++;
                 }
             });
-            StatusText = $"Сохранено сцен: {savedCount}. Папка: {outputFolder}";
+            StatusText = savedCount == 1
+                ? $"Сцена сохранена: {lastFile}"
+                : $"Сохранено сцен: {savedCount}. Папка: {outputFolder}";
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException
             or InvalidOperationException or ArgumentException or NotSupportedException)
@@ -499,6 +493,16 @@ public partial class MainViewModel : ViewModelBase
         {
             IsSaving = false;
         }
+    }
+
+    /// <summary>Подбирает свободное имя копии. Экспортёр дополнительно запрещает перезапись при записи файла.</summary>
+    private static string GetAvailableScenePath(string folder, string fileName)
+    {
+        string path = Path.Combine(folder, fileName);
+        string stem = Path.GetFileNameWithoutExtension(fileName);
+        for (int copy = 2; File.Exists(path) || Directory.Exists(path); copy++)
+            path = Path.Combine(folder, $"{stem} ({copy}).json");
+        return path;
     }
 
     [RelayCommand(CanExecute = nameof(CanDeleteSelected))]

@@ -71,6 +71,16 @@ async Task RunViewModelChecks()
  Check(model.QualityText.Contains("Предупреждений: 1"), "quality warnings remain visible before import");
  await model.CreateSceneCommand.ExecuteAsync(null);
  Check(delivered == 1 && result is not null && model.ErrorMessage == "", "using demo delivers a scene without an extra acknowledgement");
+ model.LatitudeText = " 0.0001 ";
+ model.LongitudeText = "-0,0002";
+ Check(model.Latitude == .0001m && model.Longitude == -.0002m && model.AreaChanged &&
+     !model.CreateSceneCommand.CanExecute(null), "mixed coordinate separators invalidate old area");
+ model.LatitudeText = "1.2,3";
+ await model.LoadOnlineCommand.ExecuteAsync(null);
+ Check(model.HasErrors && model.AreaChanged && model.Latitude is null, "invalid coordinate never falls back to prior value");
+ model.Latitude = 0; model.Longitude = 0;
+ await model.OpenFileCommand.ExecuteAsync(null);
+ Check(!model.AreaChanged && model.CreateSceneCommand.CanExecute(null), "reloading restores the saved area");
  var scene = result!.GetScenes().Single();
  Check(scene.Objects.Count == 3 && scene.Objects[0].Id == "way/1" && scene.Bounds.Height == 75, "demo retains exclusions, selected KII and manual height");
  Check(model.QualityText.Contains("Предупреждений: 1"), "nonblocking quality summary is preserved");
@@ -147,6 +157,15 @@ async Task Run(IClassicDesktopStyleApplicationLifetime desktop)
  Check(model.QualityText.Contains("по умолчанию: 1"),"height quality shown");
  var preview=window.GetLogicalDescendants().OfType<OsmBuildingsPreview>().Single();
  Check(ReferenceEquals(preview.Buildings,model.Buildings)&&preview.AreaLength==1000,"preview bindings");
+ var latInput=window.FindControl<TextBox>("LatitudeInput")!;
+ var lonInput=window.FindControl<TextBox>("LongitudeInput")!;
+ latInput.Text="0.0001"; lonInput.Text="-0,0002";
+ Check(model.AreaChanged && !model.SaveProjectCommand.CanExecute(null), "old preview is marked stale");
+ await model.LoadOnlineCommand.ExecuteAsync(null);
+ Check(!model.AreaChanged && model.Latitude==.0001m && model.Longitude==-.0002m &&
+       ReferenceEquals(preview.Buildings,model.Buildings) && !model.HasErrors,"both separators reach the imported document and preview");
+ latInput.Text="0"; lonInput.Text="0";
+ await model.LoadOnlineCommand.ExecuteAsync(null);
  var list=window.GetLogicalDescendants().OfType<ListBox>().Single();
  list.SelectedIndex=model.Buildings.ToList().FindIndex(b=>b.Id=="way/1");await Task.Delay(80);
  Check(model.SelectedBuilding?.Id=="way/1"&&preview.SelectedBuilding?.Id=="way/1","list selection synchronizes preview and KII");
@@ -185,6 +204,18 @@ async Task Run(IClassicDesktopStyleApplicationLifetime desktop)
  await vm.SaveAllCommand.ExecuteAsync(null);
  using(var export=JsonDocument.Parse(File.ReadAllText(Path.Combine(temp,"scene-000001.json"))))
   Check(export.RootElement.GetProperty("source").GetProperty("type").GetString()=="openstreetmap","same exporter emits OSM source");
+ Check(!vm.RadarPlacement.CalculateCommand.CanExecute(null) && vm.RadarPlacement.SceneAvailability.Contains("Выбрано КИИ: 2"),"explain multi-KII restriction");
+ string originalPath = Path.Combine(temp, "scene-000001.json");
+ string originalJson = File.ReadAllText(originalPath);
+ File.WriteAllText(originalPath, "existing file");
+ await vm.SaveSelectedCommand.ExecuteAsync(null);
+ string copyPath = Path.Combine(temp, "scene-000001 (2).json");
+ Check(File.ReadAllText(originalPath) == "existing file" && File.ReadAllText(copyPath) == originalJson
+     && vm.StatusText.Contains(Path.GetFileName(copyPath)), "single export preserves existing file and reports the new name");
+ Directory.CreateDirectory(Path.Combine(temp, "scene-000001 (3).json"));
+ await vm.SaveAllCommand.ExecuteAsync(null);
+ Check(File.ReadAllText(Path.Combine(temp, "scene-000001 (4).json")) == originalJson && vm.ErrorMessage == "",
+     "save all skips files and directories with matching names");
  var imported=vm.Scenes;
  task=vm.ImportOsmCommand.ExecuteAsync(null);await Wait(()=>dialog.Window?.IsVisible==true,"reopen import");
  model=dialog.Model!;window=dialog.Window!;

@@ -24,11 +24,9 @@
                     <StackPanel Margin="0,0,16,0" Spacing="8" IsEnabled="{Binding CanEdit}">
                         <TextBlock Text="Центр и размеры области" FontSize="17" FontWeight="SemiBold"/>
                         <TextBlock Text="Широта, °"/>
-                        <NumericUpDown Value="{Binding Latitude, Mode=TwoWay}" Minimum="-80" Maximum="80"
-                                       Increment="0.001" FormatString="0.000000" ShowButtonSpinner="False"/>
+                        <TextBox x:Name="LatitudeInput" Text="{Binding LatitudeText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                         <TextBlock Text="Долгота, °"/>
-                        <NumericUpDown Value="{Binding Longitude, Mode=TwoWay}" Minimum="-180" Maximum="180"
-                                       Increment="0.001" FormatString="0.000000" ShowButtonSpinner="False"/>
+                        <TextBox x:Name="LongitudeInput" Text="{Binding LongitudeText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                         <TextBlock Text="Длина по X (восток), м"/>
                         <NumericUpDown Value="{Binding AreaLength, Mode=TwoWay}" Minimum="100" Maximum="20000"
                                        Increment="100" ShowButtonSpinner="False"/>
@@ -62,11 +60,15 @@
             <Grid Grid.Column="1" RowDefinitions="*,160,Auto" RowSpacing="10">
                 <Border Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource PanelBorder}"
                         BorderThickness="1" CornerRadius="8" ClipToBounds="True">
-                    <controls:OsmBuildingsPreview Buildings="{Binding Buildings}"
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Top" Text="{Binding PreviewCaption}" TextWrapping="Wrap"
+                                   Margin="10,6,10,0" FontSize="13" FontWeight="SemiBold"/>
+                        <controls:OsmBuildingsPreview Buildings="{Binding Buildings}"
                         SelectedBuilding="{Binding SelectedBuilding, Mode=TwoWay}"
                         AreaLength="{Binding LoadedLength}" AreaWidth="{Binding LoadedWidth}"
                         AccentBrush="{DynamicResource AppAccent}" TextBrush="{DynamicResource TextPrimary}"
                         GridBrush="{DynamicResource PanelBorder}" IsEnabled="{Binding CanEdit}"/>
+                    </DockPanel>
                 </Border>
                 <ListBox Grid.Row="1" ItemsSource="{Binding Buildings}" SelectedItem="{Binding SelectedBuilding, Mode=TwoWay}"
                          IsEnabled="{Binding CanEdit}">
