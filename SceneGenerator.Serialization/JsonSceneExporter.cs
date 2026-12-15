@@ -20,13 +20,21 @@ public sealed class JsonSceneExporter : ISceneExporter
         _source = source with { };
     }
 
+    /// <summary>Формирует тот же JSON, который используется при сохранении сцены в файл.</summary>
+    public string Serialize(Scene scene)
+    {
+        ArgumentNullException.ThrowIfNull(scene);
+        SceneDto dto = _mapper.ToDto(scene, _source);
+        return JsonSerializer.Serialize(dto, _options) + Environment.NewLine;
+    }
+
     /// <summary>Сохраняет сцену в отдельный JSON-файл через временный файл, не перезаписывая готовый результат.</summary>
-    public void Export(Scene scene, string filePath)
+    public void Export(Scene scene, string filePath) => ExportJson(Serialize(scene), filePath);
+
+    /// <summary>Сохраняет готовый JSON через временный файл и отклоняет запись поверх существующей сцены.</summary>
+    public static void ExportJson(string json, string filePath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
-
-        SceneDto dto = _mapper.ToDto(scene, _source);
-        string json = JsonSerializer.Serialize(dto, _options) + Environment.NewLine;
         string fullPath = Path.GetFullPath(filePath);
         Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
 

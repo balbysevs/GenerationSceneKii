@@ -1,0 +1,74 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:SceneGenerator.Desktop.ViewModels"
+             x:Class="SceneGenerator.Desktop.Views.ScenePlacementPanel"
+             x:DataType="vm:ScenePlacementViewModel">
+    <Grid RowDefinitions="*,Auto" RowSpacing="8">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="12" Margin="0,8,8,0">
+                <TextBlock Text="{Binding SceneAvailability}" TextWrapping="Wrap" />
+                <StackPanel Spacing="6">
+                    <TextBlock Text="Настройки решателя" />
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                        <Button Content="Загрузить…" Command="{Binding LoadSolverSettingsCommand}"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                AutomationProperties.Name="Загрузить настройки решателя" />
+                        <Button Grid.Column="1" Content="Сохранить…" Command="{Binding SaveSolverSettingsCommand}"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                AutomationProperties.Name="Сохранить настройки решателя" />
+                    </Grid>
+                </StackPanel>
+                <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="4"
+                      IsEnabled="{Binding CanEditParameters}">
+                    <TextBlock Text="Радаров" />
+                    <TextBlock Grid.Column="1" Text="Радиус, м" />
+                    <NumericUpDown Grid.Row="1" Value="{Binding RadarCount}" Minimum="1" Maximum="10"
+                                   Increment="1" ShowButtonSpinner="False" FormatString="0" AutomationProperties.Name="Количество радаров" />
+                    <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding Radius}" Minimum="3000" Maximum="7000"
+                                   Increment="100" ShowButtonSpinner="False" FormatString="0.##" AutomationProperties.Name="Радиус радара в метрах" />
+                    <TextBlock Grid.Row="2" Text="Шаг позиций, м" />
+                    <TextBlock Grid.Row="2" Grid.Column="1" Text="Шаг сетки, м" />
+                    <NumericUpDown Grid.Row="3" Value="{Binding CandidateStep}" Minimum="0.01" Increment="25" ShowButtonSpinner="False"
+                                   FormatString="0.##" AutomationProperties.Name="Шаг позиций в метрах" />
+                    <NumericUpDown Grid.Row="3" Grid.Column="1" Value="{Binding CoverageStep}" Minimum="0.01" Increment="25" ShowButtonSpinner="False"
+                                   FormatString="0.##" AutomationProperties.Name="Шаг сетки покрытия в метрах" />
+                </Grid>
+                <StackPanel Spacing="6" IsVisible="{Binding ShowSpatialSettings}" IsEnabled="{Binding CanEditParameters}">
+                    <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="4">
+                        <TextBlock Text="Шаг по Z, м" />
+                        <TextBlock Grid.Column="1" Text="Шаг вышек, м" />
+                        <NumericUpDown Grid.Row="1" Value="{Binding VerticalStep}" Minimum="0.01" Increment="5"
+                                       ShowButtonSpinner="False" FormatString="0.##" AutomationProperties.Name="Вертикальный шаг сетки" />
+                        <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding TowerStep}" Minimum="0.01" Maximum="30" Increment="5"
+                                       ShowButtonSpinner="False" FormatString="0.##" AutomationProperties.Name="Шаг высоты вышек" />
+                    </Grid>
+                    <TextBlock Text="Цена вышки 30 м, ₽" />
+                    <NumericUpDown Value="{Binding TowerPrice}" Minimum="0" Increment="1000"
+                                   ShowButtonSpinner="False" FormatString="0.##" AutomationProperties.Name="Цена вышки высотой 30 метров" />
+                    <CheckBox Content="Без верхней границы" IsChecked="{Binding OpenSky}"
+                              IsEnabled="{Binding CanToggleOpenSky}"
+                              ToolTip.Tip="Для высокого объёма увеличьте шаг сетки в плане или по Z." />
+                </StackPanel>
+                <ProgressBar IsVisible="{Binding IsCalculating}" IsIndeterminate="True" Height="4" />
+                <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding Error}" IsVisible="{Binding HasError}" TextWrapping="Wrap"
+                           Foreground="{DynamicResource ErrorBrush}" />
+                <TextBlock Text="{Binding ResultSummary}" IsVisible="{Binding HasResult}" TextWrapping="Wrap" />
+            </StackPanel>
+        </ScrollViewer>
+        <StackPanel Grid.Row="1" Spacing="8" Margin="0,0,8,0">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <Button Content="Рассчитать" Command="{Binding CalculateCommand}" HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Center" />
+                <Button Grid.Column="1" Content="Отмена" Command="{Binding CalculateCancelCommand}"
+                        IsVisible="{Binding IsCalculating}" />
+            </Grid>
+            <StackPanel IsVisible="{Binding HasResult}" Spacing="8">
+                <CheckBox Content="Карта покрытия в JSON" IsChecked="{Binding IncludeCoverageGrid}"
+                          IsEnabled="{Binding CanEditParameters}" />
+                <Button Content="Сохранить результат" Command="{Binding SaveCommand}" HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Center" />
+            </StackPanel>
+        </StackPanel>
+    </Grid>
+</UserControl>

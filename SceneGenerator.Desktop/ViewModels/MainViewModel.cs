@@ -7,6 +7,8 @@ using Avalonia;
 using Avalonia.Styling;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using RadarPlacement.Core;
+using RadarPlacement.Core.Spatial;
 using SceneGenerator.Core.Configuration;
 using SceneGenerator.Core.Contracts;
 using SceneGenerator.Core.Generation;
@@ -27,7 +29,7 @@ public partial class MainViewModel : ViewModelBase
     public string ThemeButtonText => IsDarkTheme ? "Светлая тема" : "Тёмная тема";
 
     [ObservableProperty]
-    private bool _isThreeD = true;
+    private bool _isThreeD;
 
     [ObservableProperty]
     private decimal? _sceneLength = 10000m;
@@ -91,28 +93,28 @@ public partial class MainViewModel : ViewModelBase
     [NotifyPropertyChangedFor(nameof(CanEditSettings))]
     [NotifyCanExecuteChangedFor(nameof(GenerateCommand), nameof(SaveSelectedCommand), nameof(SaveAllCommand),
         nameof(DeleteSelectedCommand), nameof(ClearScenesCommand),
-        nameof(LoadSettingsCommand), nameof(SaveSettingsCommand), nameof(ImportOsmCommand))]
+        nameof(LoadSettingsCommand), nameof(SaveSettingsCommand), nameof(ImportOsmCommand), nameof(OpenSceneFilesCommand))]
     private bool _isGenerating;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanEditSettings))]
     [NotifyCanExecuteChangedFor(nameof(GenerateCommand), nameof(SaveSelectedCommand), nameof(SaveAllCommand),
         nameof(DeleteSelectedCommand), nameof(ClearScenesCommand),
-        nameof(LoadSettingsCommand), nameof(SaveSettingsCommand), nameof(ImportOsmCommand))]
+        nameof(LoadSettingsCommand), nameof(SaveSettingsCommand), nameof(ImportOsmCommand), nameof(OpenSceneFilesCommand))]
     private bool _isSaving;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanEditSettings))]
     [NotifyCanExecuteChangedFor(nameof(GenerateCommand), nameof(SaveSelectedCommand), nameof(SaveAllCommand),
         nameof(DeleteSelectedCommand), nameof(ClearScenesCommand),
-        nameof(LoadSettingsCommand), nameof(SaveSettingsCommand), nameof(ImportOsmCommand))]
+        nameof(LoadSettingsCommand), nameof(SaveSettingsCommand), nameof(ImportOsmCommand), nameof(OpenSceneFilesCommand))]
     private bool _isConfirming;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanEditSettings))]
     [NotifyCanExecuteChangedFor(nameof(GenerateCommand), nameof(SaveSelectedCommand), nameof(SaveAllCommand),
         nameof(DeleteSelectedCommand), nameof(ClearScenesCommand),
-        nameof(LoadSettingsCommand), nameof(SaveSettingsCommand), nameof(ImportOsmCommand))]
+        nameof(LoadSettingsCommand), nameof(SaveSettingsCommand), nameof(ImportOsmCommand), nameof(OpenSceneFilesCommand))]
     private bool _isWorkingWithSettings;
 
     public bool CanEditSettings => !IsGenerating && !IsSaving && !IsConfirming && !IsWorkingWithSettings;
@@ -148,18 +150,50 @@ public partial class MainViewModel : ViewModelBase
           $"Объектов: {scene.Objects.Count}\n" +
           $"Размеры: {scene.Bounds.Size.Length:0.##} × {scene.Bounds.Size.Width:0.##} × " +
           $"{scene.Bounds.Size.Height:0.##} м"
-        : "Сгенерируйте сцены и выберите одну в списке справа.";
+        : "Откройте или сгенерируйте сцены и выберите одну в списке.";
 
-    public MainViewModel()
+    public ScenePlacementViewModel RadarPlacement { get; }
+
+    public MainViewModel() : this(outputFolderPicker: null, placementService: null)
     {
+    }
+
+    private MainViewModel(IOutputFolderPicker? outputFolderPicker, IScenePlacementService? placementService,
+        IConfirmationService? confirmationService = null, ISettingsFilePicker? settingsFilePicker = null,
+        ISettingsFilePicker? solverSettingsPicker = null)
+    {
+        _outputFolderPicker = outputFolderPicker;
+        _confirmationService = confirmationService;
+        _settingsFilePicker = settingsFilePicker;
+        RadarPlacement = new ScenePlacementViewModel(
+            placementService ?? new ScenePlacementService(new RadarPlacementSolver2D(), new SpatialRadarSolver()), outputFolderPicker,
+            solverSettingsPicker ?? settingsFilePicker, confirmationService);
         IsDarkTheme = Application.Current?.ActualThemeVariant == ThemeVariant.Dark;
     }
 
-    public MainViewModel(IOutputFolderPicker outputFolderPicker) : this()
+    public MainViewModel(IOutputFolderPicker outputFolderPicker)
+        : this(outputFolderPicker ?? throw new ArgumentNullException(nameof(outputFolderPicker)), placementService: null)
     {
-        ArgumentNullException.ThrowIfNull(outputFolderPicker);
-        _outputFolderPicker = outputFolderPicker;
     }
+
+    partial void OnScenesChanged(IReadOnlyList<Scene> value)
+    {
+        var retained = value.ToHashSet();
+        foreach (var scene in _sceneDocuments.Keys.Where(scene => !retained.Contains(scene)).ToArray())
+            _sceneDocuments.Remove(scene);
+        RadarPlacement.RetainScenes(value);
+    }
+
+    partial void OnSelectedSceneChanged(Scene? value)
+    {
+        var document = value is null ? null : _sceneDocuments.GetValueOrDefault(value);
+        RadarPlacement.SelectScene(value, value is null ? null : GetSceneSource(value), document?.Json, document?.Unbounded == true);
+    }
+
+    private SceneSourceDto GetSceneSource(Scene scene) =>
+        _sceneDocuments.GetValueOrDefault(scene)?.Source
+        ?? _sceneSources.GetValueOrDefault(scene)
+        ?? new SceneSourceDto { Type = "manual" };
 
     public MainViewModel(IOutputFolderPicker outputFolderPicker, IConfirmationService confirmationService)
         : this(outputFolderPicker)
@@ -169,10 +203,11 @@ public partial class MainViewModel : ViewModelBase
     }
 
     public MainViewModel(IOutputFolderPicker outputFolderPicker, IConfirmationService confirmationService,
-        ISettingsFilePicker settingsFilePicker) : this(outputFolderPicker, confirmationService)
+        ISettingsFilePicker settingsFilePicker)
+        : this(outputFolderPicker ?? throw new ArgumentNullException(nameof(outputFolderPicker)), placementService: null,
+            confirmationService ?? throw new ArgumentNullException(nameof(confirmationService)),
+            settingsFilePicker ?? throw new ArgumentNullException(nameof(settingsFilePicker)))
     {
-        ArgumentNullException.ThrowIfNull(settingsFilePicker);
-        _settingsFilePicker = settingsFilePicker;
     }
 
     [RelayCommand(CanExecute = nameof(CanUseSettingsFiles))]
@@ -385,10 +420,10 @@ public partial class MainViewModel : ViewModelBase
         Scene[] scenes = saveAll ? allScenes : new[] { SelectedScene! };
         var exports = scenes.Select(scene =>
         {
-            SceneSourceDto source = _sceneSources.TryGetValue(scene, out SceneSourceDto? savedSource)
-                ? savedSource : new SceneSourceDto { Type = "manual" };
-            int index = source.SequenceIndex ?? Array.IndexOf(allScenes, scene) + 1;
-            return (Scene: scene, Source: source, FileName: $"scene-{index:D6}.json");
+            SceneSourceDto source = GetSceneSource(scene);
+            int index = _sceneDocuments.Count == 0 && source.SequenceIndex is int sequence
+                ? sequence : Array.IndexOf(allScenes, scene) + 1;
+            return (Scene: scene, Source: source, Json: _sceneDocuments.GetValueOrDefault(scene)?.Json, FileName: $"scene-{index:D6}.json");
         }).ToArray();
 
         IsSaving = true;
@@ -420,8 +455,9 @@ public partial class MainViewModel : ViewModelBase
 
                 foreach (var item in exports)
                 {
-                    ISceneExporter exporter = new JsonSceneExporter(item.Source);
-                    exporter.Export(item.Scene, Path.Combine(outputFolder, item.FileName));
+                    string path = Path.Combine(outputFolder, item.FileName);
+                    if (item.Json is { } json) JsonSceneExporter.ExportJson(json, path);
+                    else new JsonSceneExporter(item.Source).Export(item.Scene, path);
                     savedCount++;
                 }
             });

@@ -2,6 +2,7 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
+    <RollForward>Major</RollForward>
     <Nullable>enable</Nullable>
     <AvaloniaNameGeneratorIsEnabled>false</AvaloniaNameGeneratorIsEnabled>
     <Version>0.1.0</Version>
@@ -31,5 +32,6 @@
     <ProjectReference Include="../SceneGenerator.Core/SceneGenerator.Core.csproj" />
     <ProjectReference Include="../SceneGenerator.Serialization/SceneGenerator.Serialization.csproj" />
     <ProjectReference Include="../SceneGenerator.OpenStreetMap/SceneGenerator.OpenStreetMap.csproj" />
+    <ProjectReference Include="../Solver/features/RadarPlacement.Serialization.csproj" />
   </ItemGroup>
 </Project>
