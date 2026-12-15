@@ -6,10 +6,15 @@
         x:DataType="vm:OsmImportViewModel"
         Title="SceneGen · Реальная территория · OpenStreetMap"
         Icon="/Assets/scenegen.png"
-        Width="1180" Height="900" MinWidth="1000" MinHeight="800"
+        WindowDecorations="Full" ExtendClientAreaToDecorationsHint="False"
+        CanMinimize="True" CanMaximize="True" CanResize="True" ShowInTaskbar="True"
+        Width="1180" Height="900" MinWidth="900" MinHeight="600"
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource AppBackground}" Foreground="{DynamicResource TextPrimary}">
-    <Grid Margin="20" RowDefinitions="Auto,*,Auto" RowSpacing="14">
+    <ScrollViewer x:Name="WindowScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+    <Border Padding="16" MinWidth="860" MinHeight="700"
+            Width="{Binding #WindowScroll.Bounds.Width}" Height="{Binding #WindowScroll.Bounds.Height}">
+    <Grid RowDefinitions="Auto,*,Auto" RowSpacing="10">
         <StackPanel Spacing="4">
             <TextBlock Text="Сцена по реальной территории" FontSize="24" FontWeight="SemiBold"
                        Foreground="{DynamicResource AppAccent}"/>
@@ -57,7 +62,7 @@
                 </StackPanel>
                 </Grid>
             </Border>
-            <Grid Grid.Column="1" RowDefinitions="*,160,Auto" RowSpacing="10">
+            <Grid Grid.Column="1" RowDefinitions="3*,2*,Auto" RowSpacing="10">
                 <Border Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource PanelBorder}"
                         BorderThickness="1" CornerRadius="8" ClipToBounds="True">
                     <DockPanel>
@@ -102,7 +107,7 @@
             </Grid>
         </Grid>
         <StackPanel Grid.Row="2" Spacing="8">
-            <ScrollViewer MaxHeight="100" VerticalScrollBarVisibility="Auto">
+            <ScrollViewer MaxHeight="64" VerticalScrollBarVisibility="Auto">
                 <TextBlock Text="{Binding QualityText}" TextWrapping="Wrap" FontSize="12" Margin="0,0,16,0"/>
             </ScrollViewer>
             <TextBlock Text="{Binding CreateSceneHint}" TextWrapping="Wrap" FontWeight="SemiBold"/>
@@ -128,4 +133,6 @@
             </Grid>
         </StackPanel>
     </Grid>
+    </Border>
+    </ScrollViewer>
 </Window>

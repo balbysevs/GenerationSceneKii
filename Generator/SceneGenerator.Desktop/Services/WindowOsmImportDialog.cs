@@ -17,7 +17,7 @@ public sealed class WindowOsmImportDialog(Window owner) : IOsmImportDialog
 
     public async Task<ISceneSource?> ShowAsync()
     {
-        var window = new OsmImportWindow();
+        var window = new OsmImportWindow(owner);
         var cache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SceneGeneratorKii", "OsmCache");
         OsmImportViewModel? model = null;
         model = new OsmImportViewModel(new OverpassDataProvider(Client, cache), async () =>

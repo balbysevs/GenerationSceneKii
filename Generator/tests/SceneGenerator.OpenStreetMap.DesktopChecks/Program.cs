@@ -133,15 +133,19 @@ async Task RunViewModelChecks()
 async Task Run(IClassicDesktopStyleApplicationLifetime desktop)
 {
  var main=(MainWindow)desktop.MainWindow!;await Task.Delay(150);
- Check(main.WindowDecorations == WindowDecorations.Full && !main.ExtendClientAreaToDecorationsHint &&
-     main.CanMinimize && main.CanMaximize && main.CanResize, "the native window has the standard caption controls");
- if (OperatingSystem.IsWindows())
+ void CheckCaption(Window target)
  {
-     var handle = main.TryGetPlatformHandle()!;
-     int style = NativeWindow.GetWindowLong(handle.Handle, -16);
-     const int captionAndButtons = 0x00C00000 | 0x00080000 | 0x00020000 | 0x00010000;
-     Check((style & captionAndButtons) == captionAndButtons, "Win32 style includes caption, close, minimize and maximize");
+     Check(target.WindowDecorations == WindowDecorations.Full && !target.ExtendClientAreaToDecorationsHint &&
+         target.CanMinimize && target.CanMaximize && target.CanResize, "the native window has the standard caption controls");
+     if (OperatingSystem.IsWindows())
+     {
+         var handle = target.TryGetPlatformHandle()!;
+         int style = NativeWindow.GetWindowLong(handle.Handle, -16);
+         const int captionAndButtons = 0x00C00000 | 0x00080000 | 0x00020000 | 0x00010000;
+         Check((style & captionAndButtons) == captionAndButtons, "Win32 style includes caption, close, minimize and maximize");
+     }
  }
+ CheckCaption(main);
  Check(((MainViewModel)main.DataContext!).ImportOsmCommand.CanExecute(null),"App connects real OSM dialog");
  var dialog=new Dialog(main,temp);
  var vm=new MainViewModel(new Folder(temp),new Confirm(),new Settings(),dialog){SceneCount=2,ObstacleCount=3};
@@ -152,6 +156,11 @@ async Task Run(IClassicDesktopStyleApplicationLifetime desktop)
  await Wait(()=>dialog.Window?.IsVisible==true,"owned import window");
  Check(vm.IsWorkingWithSettings&&!vm.GenerateCommand.CanExecute(null)&&!vm.ImportOsmCommand.CanExecute(null),"main commands locked during import");
  var model=dialog.Model!;var window=dialog.Window!;
+ CheckCaption(window);
+ WindowSizing.FitToWorkArea(window, 1366, 728, 1.25);
+ Check(window.Width <= 1061 && window.Height <= 519 && window.MinHeight <= window.Height &&
+     window.MinWidth <= window.Width, "OSM fits a scaled 1366x768 desktop with taskbar");
+ window.Width = 1000; window.Height = 800;
  await model.LoadOnlineCommand.ExecuteAsync(null);
  Check(model.Buildings.Count==4&&model.SelectedBuilding is null,"four imported buildings and explicit KII selection");
  Check(model.QualityText.Contains("по умолчанию: 1"),"height quality shown");
@@ -191,6 +200,8 @@ async Task Run(IClassicDesktopStyleApplicationLifetime desktop)
  await Capture(window,"osm-dark.png");
  Application.Current.RequestedThemeVariant=ThemeVariant.Light;await Task.Delay(80);await Capture(window,"osm-light.png");
  window.Width=1000;window.Height=800;await Task.Delay(70);await Capture(window,"osm-minimum.png");
+ var scroll = window.FindControl<ScrollViewer>("WindowScroll")!;
+ Check(scroll.Extent.Height <= scroll.Viewport.Height + 1, "OSM keeps actions on screen at 1000x800");
  Check(preview.Bounds.Width>400&&preview.Bounds.Height>50,"preview usable at minimum window size");
  await model.SaveProjectCommand.ExecuteAsync(null);
  Check(File.Exists(Path.Combine(temp,"review.osm-project.json")),"save reviewed project through native window model");
@@ -384,7 +395,7 @@ sealed class Dialog(Window owner,string folder):IOsmImportDialog
  public OsmImportWindow? Window{get;private set;}public OsmImportViewModel? Model{get;private set;}
  public async Task<ISceneSource?> ShowAsync()
  {
-  var window=new OsmImportWindow();Window=window;
+  var window=new OsmImportWindow(owner);Window=window;
   var model=new OsmImportViewModel(new SlowProvider(),()=>Task.FromResult<string?>(Path.Combine(folder,"review.osm-project.json")),()=>Task.FromResult<string?>(Path.Combine(folder,"review.osm-project.json"))){Latitude=0,Longitude=0};
   Model=model;window.DataContext=model;model.SceneReady+=source=>window.Close(source);
   return await window.ShowDialog<ISceneSource?>(owner);

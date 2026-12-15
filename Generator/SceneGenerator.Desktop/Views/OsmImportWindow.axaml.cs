@@ -6,7 +6,13 @@ namespace SceneGenerator.Desktop.Views;
 
 public partial class OsmImportWindow : Window
 {
-    public OsmImportWindow() => AvaloniaXamlLoader.Load(this);
+    public OsmImportWindow() : this(null) { }
+
+    public OsmImportWindow(Window? owner)
+    {
+        AvaloniaXamlLoader.Load(this);
+        WindowSizing.FitToScreen(this, owner);
+    }
 
     protected override void OnClosed(System.EventArgs e)
     {
