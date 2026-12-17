@@ -96,7 +96,7 @@
                             <Button Grid.Column="3" Content="Вся карта" Click="OnFit"/>
                             <TextBlock Grid.Column="5" Text="Север ↑" VerticalAlignment="Center" Margin="0,0,4,0"/>
                         </Grid>
-                        <TextBlock DockPanel.Dock="Bottom" FontSize="11" Margin="10,4,10,6" TextWrapping="Wrap"
+                        <TextBlock x:Name="MapCursor" DockPanel.Dock="Bottom" FontSize="11" Margin="10,4,10,6" TextWrapping="Wrap"
                                    Foreground="{DynamicResource TextSecondary}"
                                    Text="Колесо — масштаб · Потяните карту мышью · Щелчок — выбрать здание"/>
                         <controls:OsmBuildingsPreview x:Name="Preview" Buildings="{Binding Buildings}"

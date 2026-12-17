@@ -34,6 +34,7 @@ if (args.Contains("--viewmodel-only"))
  try
  {
   await RunViewModelChecks();
+  await CheckSession();
   await ScenePlacementChecks.RunAsync(temp, Check);
  }
  catch (Exception error) { failures.Add(error.ToString()); }
@@ -150,6 +151,60 @@ async Task RunViewModelChecks()
  Check(main.Scenes.Count==1 && main.StatusText.Contains("исключено") && !main.HasErrors,"main window receives scene and displays exclusion count");
 }
 
+async Task CheckSession()
+{
+ var dir = Path.Combine(temp, "session");
+ var picker = new NamedPicker(Path.Combine(temp, "Сцена Ярославль.json"));
+ var vm = new MainViewModel(picker);
+ await vm.StartSessionAsync(dir);
+ vm.SceneWidth = 11000;
+ vm.RadarPlacement.Radius = 5000;
+ await vm.DemoCommand.ExecuteAsync(null);
+ Check(vm.Scenes.Count == 3 && vm.SelectedScene?.KiiObjects.Count == 2, "three offline scenes: " + vm.ErrorMessage);
+ await vm.SaveSelectedCommand.ExecuteAsync(null);
+ Check(File.Exists(picker.Path) && vm.ExportFolder == temp, "native picker path used for scene");
+ await vm.RadarPlacement.CalculateCommand.ExecuteAsync(null);
+ Check(vm.RadarPlacement.SpatialPlacement?.Result.Scene.Roofs.Count == 2, "OSM roofs in 3D demo: " + vm.RadarPlacement.Error);
+ picker.Path = Path.Combine(temp, "Результат расчёта.json");
+ await vm.RadarPlacement.SaveCommand.ExecuteAsync(null);
+ Check(File.Exists(picker.Path), "native picker path used for result: " + vm.RadarPlacement.Error);
+ var original = File.ReadAllText(picker.Path);
+ try { await ExportFiles.SaveAsAsync(picker.Path, _ => throw new IOException("test")); }
+ catch(IOException) { }
+ Check(File.ReadAllText(picker.Path) == original, "failed replacement preserves original");
+ vm.SelectedScene = vm.Scenes[1];
+ await vm.FlushSessionAsync();
+ var next = new MainViewModel();
+ await next.StartSessionAsync(dir);
+ Check(next.Scenes.Count == 3 && next.SelectedScene?.Id == vm.SelectedScene.Id && next.SceneWidth == 11000 &&
+     next.RadarPlacement.Radius == 5000, "restore selection, generator and solver: " + next.ErrorMessage);
+ next.SelectedScene = next.Scenes[0];
+ Check(next.Projector != null && next.SelectedScene.KiiObjects.Count == 2 && next.RadarPlacement.CalculateCommand.CanExecute(null),
+     "restore OSM georeference and selected roofs");
+ await next.FlushSessionAsync();
+ var projector = new LocalCoordinateProjector(new() { Length = 10000, Width = 10000 });
+ var geo = projector.Unproject(projector.Project(57.657889, 39.84246));
+ Check(Math.Abs(geo.Latitude - 57.657889) < 1e-8 && Math.Abs(geo.Longitude - 39.84246) < 1e-8, "WGS84 inverse");
+}
+
+void CheckScale()
+{
+ using var layer = new SceneGenerator.Desktop.Controls.Rendering.FootprintLayer();
+ foreach (double scale in new[] { 1, 1.25, 1.5, 2 })
+ {
+  using var bitmap = new RenderTargetBitmap(new PixelSize(401, 303), new Vector(96, 96));
+  using (var ctx = bitmap.CreateDrawingContext(true))
+   layer.Draw(ctx, new Size(401,303), new Matrix(.025,0,0,-.025,75,275), 17186, scale,
+       buffer => buffer.DrawRectangle(Brushes.Red, null, new Rect(8000,8000,800,800)));
+  var data = new int[401 * 303];
+  var pin = System.Runtime.InteropServices.GCHandle.Alloc(data, System.Runtime.InteropServices.GCHandleType.Pinned);
+  try { bitmap.CopyPixels(new PixelRect(0,0,401,303),pin.AddrOfPinnedObject(),data.Length * 4,401 * 4); }
+  finally { pin.Free(); }
+  Check(data[65*401+285] != 0 && data[65*401+270] == 0 && data[65*401+300] == 0 &&
+      data[50*401+285] == 0 && data[80*401+285] == 0, $"DPI {scale} agrees with the map grid");
+ }
+}
+
 async Task Run(IClassicDesktopStyleApplicationLifetime desktop)
 {
  var main=(MainWindow)desktop.MainWindow!;await Task.Delay(150);
@@ -166,6 +221,20 @@ async Task Run(IClassicDesktopStyleApplicationLifetime desktop)
      }
  }
  CheckCaption(main);
+ CheckScale();
+ // Необязательная проверка на локальном ответе Overpass 10 × 10 км.
+ string city = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../../docs/examples/city-10km.overpass.json"));
+ if (File.Exists(city))
+ {
+     var cityVm = new OsmImportViewModel(new SlowProvider(), () => Task.FromResult<string?>(city))
+         { AreaLength = 10000, AreaWidth = 10000 };
+     var cityWindow = new OsmImportWindow(main) { DataContext = cityVm };
+     cityWindow.Show(main);
+     await cityVm.OpenFileCommand.ExecuteAsync(null);
+     Check(cityVm.Buildings.Count > 500, "local city contains enough buildings to exercise the cached layer");
+     await Capture(cityWindow, "city.png");
+     cityWindow.Close();
+ }
  Check(((MainViewModel)main.DataContext!).ImportOsmCommand.CanExecute(null),"App connects real OSM dialog");
  var dialog=new Dialog(main,temp);
  var vm=new MainViewModel(new Folder(temp),new Confirm(),new Settings(),dialog){SceneCount=2,ObstacleCount=3};
@@ -261,11 +330,19 @@ async Task Run(IClassicDesktopStyleApplicationLifetime desktop)
  var viewer=main.FindControl<SceneView>("SceneViewport")!;await Task.Delay(80);
  Check(ReferenceEquals(viewer.Scene,vm.SelectedScene)&&viewer.Has3DScene,"existing 3D viewer consumes imported Scene");
  viewer.FocusKii();
+ await Task.Delay(100);
+ using (var png = File.Create(Path.Combine(artifacts,"view.png"))) MainWindow.SavePng(viewer, png);
+ Check(File.ReadAllBytes(Path.Combine(artifacts,"view.png")).Take(4).SequenceEqual(new byte[] {137,80,78,71}), "PNG saved");
+ viewer.OnlyKii=true;
+ await Task.Delay(60);
+ viewer.OnlyKii=false;
  Check(vm.SelectedScene.KiiObjects.SelectMany(o=>o.Geometry.GetBasePoints().Concat(o.Geometry.GetRoofPoints())).All(p=>viewer.TryProjectPoint(p,out var screen)&&screen.X>=0&&screen.Y>=0&&screen.X<=viewer.Bounds.Width&&screen.Y<=viewer.Bounds.Height),"focus keeps both KII within viewport");
  await vm.SaveAllCommand.ExecuteAsync(null);
  using(var export=JsonDocument.Parse(File.ReadAllText(Path.Combine(temp,"scene-000001.json"))))
   Check(export.RootElement.GetProperty("source").GetProperty("type").GetString()=="openstreetmap","same exporter emits OSM source");
- Check(!vm.RadarPlacement.CalculateCommand.CanExecute(null) && vm.RadarPlacement.SceneAvailability.Contains("Выбрано КИИ: 2"),"explain multi-KII restriction");
+ Check(vm.RadarPlacement.CalculateCommand.CanExecute(null),"multi-KII solver available");
+ await vm.RadarPlacement.CalculateCommand.ExecuteAsync(null);
+ Check(vm.RadarPlacement.SpatialPlacement?.Result.Scene.Roofs.Count == 2, "both OSM roofs reach spatial solver: " + vm.RadarPlacement.Error);
  string originalPath = Path.Combine(temp, "scene-000001.json");
  string originalJson = File.ReadAllText(originalPath);
  File.WriteAllText(originalPath, "existing file");
@@ -390,6 +467,7 @@ async Task Run(IClassicDesktopStyleApplicationLifetime desktop)
  Check(viewer.SpatialPlacement is null && !viewer.HasVolumetricShadows, "an unsolved scene never inherits the preceding shadows");
  vm.SelectedScene = selectedScene;
  await Wait(() => viewer.HasVolumetricShadows, "returning to the solved scene restores its shadow geometry");
+ await Capture(main, "slice.png");
 }
 void CheckRadioShadows()
 {
@@ -416,6 +494,12 @@ async Task Capture(Window window,string name)
  await Task.Delay(70);
  using var bitmap=new RenderTargetBitmap(new PixelSize((int)window.ClientSize.Width,(int)window.ClientSize.Height),new Vector(96,96));
  bitmap.Render((Visual)window.Content!);bitmap.Save(Path.Combine(artifacts,name),PngBitmapEncoderOptions.Default);
+}
+sealed class NamedPicker(string path) : IOutputFolderPicker, IExportFilePicker
+{
+ public string Path { get; set; } = path;
+ public Task<string?> PickJsonAsync(string name) => Task.FromResult<string?>(Path);
+ public Task<string?> PickFolderAsync() => throw new Exception("Unexpected folder picker");
 }
 sealed class Folder(string path):IOutputFolderPicker{public Task<string?> PickFolderAsync()=>Task.FromResult<string?>(path);}
 static class NativeWindow

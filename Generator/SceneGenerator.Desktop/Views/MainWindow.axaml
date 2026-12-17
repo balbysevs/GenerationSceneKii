@@ -31,7 +31,7 @@
         <vm:MainViewModel/>
     </Design.DataContext>
     <Grid Margin="16" RowDefinitions="Auto,*,Auto" RowSpacing="12">
-        <DockPanel>
+        <DockPanel x:Name="HeaderBar">
             <Button DockPanel.Dock="Right" Content="✕" Click="OnClose" Width="36" Height="32"
                     IsVisible="{OnPlatform Default=False, Windows=True}"
                     HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
@@ -57,7 +57,7 @@
             </StackPanel>
         </DockPanel>
         <Grid Grid.Row="1" ColumnDefinitions="300,*,240" ColumnSpacing="12">
-            <Border Grid.Column="0"
+            <Border x:Name="SettingsPane" Grid.Column="0"
                     Background="{DynamicResource PanelBackground}"
                     BorderBrush="{DynamicResource PanelBorder}"
                     BorderThickness="1"
@@ -237,17 +237,22 @@
                     </TabItem>
                 </TabControl>
             </Border>
-            <Border Grid.Column="1"
+            <Border x:Name="ViewerPane" Grid.Column="1"
                     Background="{DynamicResource PanelBackground}"
                     BorderBrush="{DynamicResource PanelBorder}"
                     BorderThickness="1"
                     CornerRadius="8"
                     Padding="16">
                 <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
-                    <StackPanel Spacing="8">
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <StackPanel Spacing="4">
+                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
                             <TextBlock Text="{Binding #SceneViewport.ViewTitle}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
-                            <ToggleSwitch Grid.Column="1" IsVisible="{Binding #SceneViewport.Has3DScene}"
+                            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                            <Button Content="PNG" Click="OnPng" Margin="0,0,6,4" ToolTip.Tip="Сохранить текущий вид в PNG" />
+                            <Button x:Name="FullScreenButton" Content="На весь экран" Click="OnFullScreen" Margin="0,0,0,4"
+                                    ToolTip.Tip="F11 · Esc для выхода" />
+                            </StackPanel>
+                            <ToggleSwitch Grid.Column="2" IsVisible="{Binding #SceneViewport.Has3DScene}"
                                           IsChecked="{Binding #SceneViewport.Show3D, Mode=TwoWay}"
                                           OnContent="3D" OffContent="Сверху" />
                         </Grid>
@@ -258,24 +263,26 @@
                             <Button Content="+" Click="OnZoomIn" MinWidth="32" Margin="0,0,6,4" ToolTip.Tip="Увеличить" />
                             <Button Content="Вся сцена" Click="OnFitScene" Margin="0,0,6,4" />
                             <Button Content="К КИИ" Click="OnFocusKii" Margin="0,0,0,4" ToolTip.Tip="Приблизить объект КИИ" />
+                            <CheckBox Content="Только КИИ" Margin="8,0,6,4" IsChecked="{Binding #SceneViewport.OnlyKii, Mode=TwoWay}"
+                                      ToolTip.Tip="Скрыть помехи и покрытие без изменения расчёта" />
                         </WrapPanel>
-                        <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding RadarPlacement.HasResult}">
-                            <TextBlock Text="Покрытие радара" VerticalAlignment="Center" FontSize="12" />
+                        <WrapPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,10,0" IsVisible="{Binding RadarPlacement.HasResult}">
+                            <TextBlock Text="Покрытие" VerticalAlignment="Center" FontSize="12" />
                             <ComboBox x:Name="RadarSelector" ItemsSource="{Binding RadarPlacement.RadarOptions}"
                                       SelectedIndex="{Binding RadarPlacement.SelectedRadarIndex, Mode=TwoWay}" MinWidth="130"
                                       AutomationProperties.Name="Выбор радара для просмотра покрытия" />
                         </StackPanel>
                         <StackPanel IsVisible="{Binding #SceneViewport.Is3DActive}" Orientation="Horizontal" Spacing="8">
-                            <TextBlock Text="Масштаб высоты" FontSize="12" VerticalAlignment="Center" />
-                            <ComboBox x:Name="HeightScalePicker" SelectedIndex="{Binding #SceneViewport.HeightScaleIndex, Mode=TwoWay}" MinWidth="170"
+                            <TextBlock Text="Высота" FontSize="12" VerticalAlignment="Center" />
+                            <ComboBox x:Name="HeightScalePicker" SelectedIndex="{Binding #SceneViewport.HeightScaleIndex, Mode=TwoWay}" MinWidth="78"
                                       ToolTip.Tip="Меняет только изображение. Размеры объектов и JSON остаются прежними.">
-                                <ComboBoxItem Content="×1 — без увеличения" />
+                                <ComboBoxItem Content="×1" />
                                 <ComboBoxItem Content="×10" />
                                 <ComboBoxItem Content="×25" />
                             </ComboBox>
-                            <TextBlock Text="только изображение" FontSize="11" VerticalAlignment="Center"
-                                       Foreground="{DynamicResource TextSecondary}" />
                         </StackPanel>
+                        </WrapPanel>
                         <StackPanel Spacing="5" IsVisible="{Binding #SceneViewport.HasShadowSlice}">
                             <WrapPanel Orientation="Horizontal">
                                 <CheckBox Content="{Binding #SceneViewport.CoverageLabel}" Margin="0,0,10,0"
@@ -301,7 +308,7 @@
                         </StackPanel>
                     </StackPanel>
                     <controls:SceneView x:Name="SceneViewport" Grid.Row="1"
-                                        Scene="{Binding SelectedScene}"
+                                        Scene="{Binding SelectedScene}" Projector="{Binding Projector}"
                                         Placement="{Binding RadarPlacement.PlanarPlacement}"
                                         SpatialPlacement="{Binding RadarPlacement.SpatialPlacement}"
                                         SelectedRadarIndex="{Binding RadarPlacement.SelectedRadarIndex}"
@@ -310,14 +317,16 @@
                                         GridBrush="{DynamicResource SceneGridBrush}"
                                         TextBrush="{DynamicResource TextSecondary}"
                                         InfoBackground="{DynamicResource PanelBackground}" />
-                    <StackPanel Grid.Row="2" Spacing="8">
+                    <StackPanel Grid.Row="2" Spacing="4">
+                        <TextBlock Text="{Binding #SceneViewport.Coordinates}" IsVisible="{Binding #SceneViewport.Coordinates, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" MinHeight="17" FontSize="12"
+                                   FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <Border Width="12" Height="12" Background="{DynamicResource AppAccent}"
                                     VerticalAlignment="Center" />
                             <TextBlock Text="КИИ" FontSize="12" />
-                            <Border Width="12" Height="12" Background="{DynamicResource SceneObstacleBrush}" Margin="8,0,0,0"
+                            <Border Width="12" Height="12" Background="{DynamicResource SceneObstacleBrush}" IsVisible="{Binding !#SceneViewport.OnlyKii}" Margin="8,0,0,0"
                                     VerticalAlignment="Center" />
-                            <TextBlock Text="Помехи" FontSize="12" />
+                            <TextBlock Text="Помехи" FontSize="12" IsVisible="{Binding !#SceneViewport.OnlyKii}" />
                             <Border Width="12" Height="12" Background="#5031B783" Margin="8,0,0,0"
                                     IsVisible="{Binding RadarPlacement.HasResult}" VerticalAlignment="Center" />
                             <TextBlock Text="{Binding #SceneViewport.CoverageLabel}" FontSize="12" IsVisible="{Binding RadarPlacement.HasResult}" />
@@ -325,16 +334,16 @@
                                     IsVisible="{Binding RadarPlacement.HasResult}" VerticalAlignment="Center" />
                             <TextBlock Text="Радар" FontSize="12" IsVisible="{Binding RadarPlacement.HasResult}" />
                         </StackPanel>
-                        <TextBlock Text="{Binding #SceneViewport.NavigationHint}"
+                        <TextBlock Text="{Binding #SceneViewport.NavigationHint}" IsVisible="{Binding #SceneViewport.Coordinates, Converter={x:Static StringConverters.IsNullOrEmpty}}" MinHeight="17"
                                    TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextSecondary}" />
-                        <TextBlock Text="{Binding SelectedSceneSummary}"
+                        <TextBlock Padding="8,5" Background="{DynamicResource PanelBorder}" Text="{Binding SelectedSceneSummary}"
                                    TextWrapping="Wrap"
                                    FontSize="12"
                                    Foreground="{DynamicResource TextSecondary}" />
                     </StackPanel>
                 </Grid>
             </Border>
-            <Border Grid.Column="2"
+            <Border x:Name="ScenePane" Grid.Column="2"
                     Background="{DynamicResource PanelBackground}"
                     BorderBrush="{DynamicResource PanelBorder}"
                     BorderThickness="1"
@@ -345,6 +354,8 @@
                         <TextBlock Text="{Binding Scenes.Count, StringFormat='Сцены · {0}'}" FontSize="18" FontWeight="SemiBold" />
                         <Button Content="Открыть сцены…" Command="{Binding OpenSceneFilesCommand}"
                                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+                        <Button Content="Демо без интернета" Command="{Binding DemoCommand}" IsEnabled="{Binding CanEditSettings}"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
                         <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
                             <Button Content="← Назад" Command="{Binding PreviousSceneCommand}"
                                     AutomationProperties.Name="Предыдущая сцена"
@@ -373,7 +384,7 @@
                     </ListBox>
                     <StackPanel Grid.Row="2" Spacing="8">
                         <ProgressBar IsVisible="{Binding IsSaving}" IsIndeterminate="True" Height="4" />
-                        <Button Content="Сохранить сцену"
+                        <Button Content="Сохранить сцену как…"
                                 Command="{Binding SaveSelectedCommand}"
                                 HorizontalAlignment="Stretch"
                                 HorizontalContentAlignment="Center"
@@ -394,7 +405,8 @@
                 </Grid>
             </Border>
         </Grid>
-        <StackPanel Grid.Row="2" Spacing="8">
+        <StackPanel Grid.Row="2" Spacing="6">
+            <ProgressBar IsIndeterminate="True" Height="3" IsVisible="{Binding IsWorkingWithSettings}" />
             <ScrollViewer IsVisible="{Binding HasErrors}"
                           MaxHeight="100"
                           HorizontalScrollBarVisibility="Disabled">
@@ -402,10 +414,14 @@
                            TextWrapping="Wrap"
                            Foreground="{DynamicResource ErrorBrush}" />
             </ScrollViewer>
-            <TextBlock Text="{Binding StatusText}"
-                       TextWrapping="Wrap"
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Content="Открыть папку" Click="OnOpenFolder"
+                        IsVisible="{Binding ExportFolder, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <TextBlock VerticalAlignment="Center" Text="{Binding StatusText}"
+                       MaxLines="2" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding StatusText}" TextWrapping="Wrap"
                        Foreground="{DynamicResource TextSecondary}"
                        FontSize="13" />
+            </DockPanel>
         </StackPanel>
     </Grid>
 </Window>

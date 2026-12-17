@@ -18,6 +18,7 @@ namespace SceneGenerator.Desktop.ViewModels;
 
 public partial class ScenePlacementViewModel : ViewModelBase
 {
+    internal event Action<string>? Exported;
     private readonly IScenePlacementService _service;
     private readonly IOutputFolderPicker? _folderPicker;
     private readonly ISettingsFilePicker? _settingsPicker;
@@ -36,6 +37,7 @@ public partial class ScenePlacementViewModel : ViewModelBase
     }
 
     private Scene? _scene;
+    private string? _warning;
     private SceneSourceDto? _source;
     private string? _originalJson;
     private bool _requiresOpenSky;
@@ -135,20 +137,21 @@ public partial class ScenePlacementViewModel : ViewModelBase
         {
             if (SpatialPlacement is { } spatial)
                 return string.Join("\n", spatial.Result.Radars.Select((r, i) =>
-                    (Index: i, Text: $"Радар {i + 1} · X {r.Position.X:0.##}, Y {r.Position.Y:0.##}, Z {r.Position.Z:0.##} м\n"
+                    (Index: i, Text: $"Радар {i + 1} · КИИ {r.RoofIndex + 1} · X {r.Position.X:0.##}, Y {r.Position.Y:0.##}, Z {r.Position.Z:0.##} м\n"
                         + $"Вышка {r.TowerHeight:0.##} м · {r.TowerCost:N2} ₽"))
                     .Where(r => SelectedRadarIndex <= 0 || r.Index + 1 == SelectedRadarIndex).Select(r => r.Text));
             if (PlanarPlacement is { } planar)
                 return string.Join("\n", planar.Result.Radars.Select((r, i) =>
-                    (Index: i, Text: $"Радар {i + 1} · X {r.Position.X:0.##}, Y {r.Position.Y:0.##} м"))
+                    (Index: i, Text: $"Радар {i + 1} · КИИ {r.RoofIndex + 1} · X {r.Position.X:0.##}, Y {r.Position.Y:0.##} м"))
                     .Where(r => SelectedRadarIndex <= 0 || r.Index + 1 == SelectedRadarIndex).Select(r => r.Text));
             return string.Empty;
         }
     }
     public string SceneAvailability => _scene switch
     {
+        _ when _warning != null => "Расчёт недоступен. " + _warning,
         null => "Выберите сцену из списка справа.",
-        { KiiObjects.Count: not 1 } => $"Выбрано КИИ: {_scene.KiiObjects.Count}. Решатель поддерживает один КИИ и только прямоугольные контуры вдоль осей. Сцену можно просматривать и сохранять.",
+        { KiiObjects.Count: 0 } => "Для расчёта выберите хотя бы одно здание КИИ.",
         _ => $"{_scene.Id} · {(IsSpatialScene ? "3D" : "2D")}"
     };
 
@@ -167,12 +170,13 @@ public partial class ScenePlacementViewModel : ViewModelBase
     }
 
     /// <summary>Отменяет расчёт прежней сцены, восстанавливает подходящий результат и учитывает отсутствие верхней границы.</summary>
-    internal void SelectScene(Scene? scene, SceneSourceDto? source, string? originalJson = null, bool unbounded = false)
+    internal void SelectScene(Scene? scene, SceneSourceDto? source, string? originalJson = null, bool unbounded = false, string? warning = null)
     {
         if (ReferenceEquals(_scene, scene)) return;
 
         CalculateCommand.Cancel();
         _scene = scene;
+        _warning = warning;
         _originalJson = originalJson;
         if (!_requiresOpenSky) _requestedOpenSky = OpenSky;
         _requiresOpenSky = unbounded;
@@ -203,7 +207,7 @@ public partial class ScenePlacementViewModel : ViewModelBase
         OnPropertyChanged(nameof(ShowSpatialSettings));
     }
 
-    private bool CanCalculate() => CanEditParameters && _scene is { KiiObjects.Count: 1 };
+    private bool CanCalculate() => CanEditParameters && _warning == null && _scene is { KiiObjects.Count: > 0 };
     private bool CanSave() => CanEditParameters && _folderPicker is not null && Placement is not null;
 
     [RelayCommand(CanExecute = nameof(CanCalculate))]
@@ -257,12 +261,23 @@ public partial class ScenePlacementViewModel : ViewModelBase
         bool includeCoverage = IncludeCoverageGrid;
         try
         {
-            string? directory = await _folderPicker!.PickFolderAsync();
-            if (directory is null) return;
-            string suffix = Guid.NewGuid().ToString("N")[..8];
-            string fileName = $"radars-{DateTime.Now:yyyyMMdd-HHmmss}-{suffix}.json";
-            string path = Path.Combine(directory, fileName);
-            await _service.SaveAsync(placement, path, includeCoverage);
+            string fileName = $"radars-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..8]}.json";
+            string? directory;
+            if (_folderPicker is IExportFilePicker picker)
+            {
+                var path = await picker.PickJsonAsync(fileName);
+                if (path == null) return;
+                await ExportFiles.SaveAsAsync(path, temp => _service.SaveAsync(placement, temp, includeCoverage));
+                fileName = Path.GetFileName(path);
+                directory = Path.GetDirectoryName(path);
+            }
+            else
+            {
+                directory = await _folderPicker!.PickFolderAsync();
+                if (directory is null) return;
+                await _service.SaveAsync(placement, Path.Combine(directory, fileName), includeCoverage);
+            }
+            if (directory != null) Exported?.Invoke(directory);
             if (ReferenceEquals(placement, Placement)) Status = $"Сохранено в {fileName}";
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException
@@ -332,6 +347,9 @@ public partial class ScenePlacementViewModel : ViewModelBase
         or FormatException or ArgumentException or InvalidOperationException or NotSupportedException or OverflowException;
 
     /// <summary>Проверяет преобразования для полей ввода до их изменения и сохраняет расширенные лимиты из JSON.</summary>
+    internal string CaptureSettings() => _settingsJson.Serialize(ReadSettings(true, _requiresOpenSky ? _requestedOpenSky : OpenSky));
+    internal void RestoreSettings(string json) => ApplySettings(_settingsJson.Parse(json));
+
     private void ApplySettings(SolverSettings2D settings)
     {
         var spatial = settings.Spatial ?? new SpatialSettings();

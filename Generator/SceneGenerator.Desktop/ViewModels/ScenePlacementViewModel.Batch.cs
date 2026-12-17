@@ -141,6 +141,7 @@ public partial class ScenePlacementViewModel
                     if (errors.Count < 8) errors.Add($"{result.Scene.Id}: {error.Message}");
                 }
             }
+            if (saved > 0) Exported?.Invoke(directory);
             Status = BatchStatus($"Сохранено результатов: {saved} из {results.Length}. Папка: {Path.GetFileName(directory)}.",
                 results.Length - saved, errors);
         }

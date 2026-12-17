@@ -78,6 +78,13 @@ public sealed class OsmBuildingsPreview : Control
     private Point _press, _last;
     private bool _dragged;
     public event Action<OsmBuildingItemViewModel?>? BuildingPicked;
+    public event Action<Point2D?>? CursorMoved;
+
+    protected override void OnPointerExited(PointerEventArgs e)
+    {
+        base.OnPointerExited(e);
+        CursorMoved?.Invoke(null);
+    }
 
     private Rect Frame => new(Bounds.Size);
     private double BaseScale => Math.Max(0, Math.Min((Bounds.Width - 24) / AreaLength, (Bounds.Height - 24) / AreaWidth));
@@ -151,6 +158,7 @@ public sealed class OsmBuildingsPreview : Control
             using var selected = context.PushTransform(transform);
             _layer.DrawPolygon(context, current.Building.Footprint, Fill(current), new Pen(AccentBrush, 2.5 / scale), scale, true);
         }
+        SceneView.DrawScale(context, Frame, scale, Brushes.White, Brushes.Black);
     }
 
     private IBrush Fill(OsmBuildingItemViewModel item) =>
@@ -178,8 +186,14 @@ public sealed class OsmBuildingsPreview : Control
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
-        if (e.Pointer != _pointer) return;
         Point position = e.GetPosition(this);
+        if (e.Pointer != _pointer)
+        {
+            var (area, ratio) = Layout();
+            CursorMoved?.Invoke(Buildings is {Count: > 0} && ratio > 0 && area.Contains(position)
+                ? new Point2D((position.X - area.X) / ratio, (area.Bottom - position.Y) / ratio) : null);
+            return;
+        }
         if (!_dragged && ((Vector)(position - _press)).Length < 4) return;
         _dragged = true;
         var (plot, scale) = Layout();

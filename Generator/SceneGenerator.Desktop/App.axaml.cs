@@ -28,6 +28,16 @@ public partial class App : Application
                 new ScenePlacementService(new RadarPlacementSolver2D(), new RadarPlacementSolver3D()),
                 new StorageSettingsFilePicker(window, solverSettings: true));
             desktop.MainWindow = window;
+            if (System.Reflection.Assembly.GetEntryAssembly() == typeof(App).Assembly &&
+                window.DataContext is MainViewModel model)
+            {
+                window.Opened += async (_, _) => await model.StartSessionAsync(MainViewModel.DataFolder);
+                window.Closed += (_, _) =>
+                {
+                    try { model.FlushSessionAsync().GetAwaiter().GetResult(); }
+                    catch (System.Exception ex) { System.Diagnostics.Trace.TraceError(ex.Message); }
+                };
+            }
         }
 
         base.OnFrameworkInitializationCompleted();

@@ -35,7 +35,12 @@ public partial class MainViewModel
             if (source is null) return;
             var imported = source.GetScenes().ToArray();
             if (imported.Length == 0) return;
-            _sceneSources = imported.ToDictionary(scene => scene, _ => new SceneSourceDto { Type = "openstreetmap" });
+            _sceneSources = imported.ToDictionary(scene => scene, _ => new SceneSourceDto
+            {
+                Type = "openstreetmap", Latitude = (source as OsmSceneSource)?.Options.Latitude,
+                Longitude = (source as OsmSceneSource)?.Options.Longitude,
+                ElapsedSeconds = (source as OsmSceneSource)?.ElapsedSeconds
+            });
             Scenes = imported;
             SelectedScene = imported[0];
             ErrorMessage = string.Empty;

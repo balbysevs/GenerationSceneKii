@@ -16,6 +16,21 @@ namespace SceneGenerator.Desktop.Controls;
 
 public class SceneView : Control
 {
+    public static readonly StyledProperty<bool> OnlyKiiProperty =
+        AvaloniaProperty.Register<SceneView, bool>(nameof(OnlyKii));
+    public bool OnlyKii { get => GetValue(OnlyKiiProperty); set => SetValue(OnlyKiiProperty, value); }
+    public static readonly StyledProperty<SceneGenerator.OpenStreetMap.LocalCoordinateProjector?> ProjectorProperty =
+        AvaloniaProperty.Register<SceneView, SceneGenerator.OpenStreetMap.LocalCoordinateProjector?>(nameof(Projector));
+    public SceneGenerator.OpenStreetMap.LocalCoordinateProjector? Projector
+    {
+        get => GetValue(ProjectorProperty);
+        set => SetValue(ProjectorProperty, value);
+    }
+    public static readonly DirectProperty<SceneView, string> CoordinatesProperty =
+        AvaloniaProperty.RegisterDirect<SceneView, string>(nameof(Coordinates), v => v.Coordinates);
+    private string _coordinates = "";
+    public string Coordinates => _coordinates;
+
     public static readonly StyledProperty<Scene?> SceneProperty =
         AvaloniaProperty.Register<SceneView, Scene?>(nameof(Scene));
     public static readonly StyledProperty<ScenePlacement2D?> PlacementProperty =
@@ -117,7 +132,7 @@ public class SceneView : Control
     private double _shadowHeightLimit;
     private bool _has3DScene, _is3DActive;
     private string _viewTitle = "Вид сверху";
-    private string _navigationHint = "Колёсико — масштаб · Перетаскивание — перемещение. Мелкие объекты отмечены маркерами.";
+    private string _navigationHint = "Колесо — масштаб · Перетаскивание — перемещение";
     private double _azimuth = -55, _elevation = 35;
     private bool _isRotating;
     private Point3D? _rotationAnchor;
@@ -160,9 +175,15 @@ public class SceneView : Control
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
+        if (change.Property == OnlyKiiProperty)
+        {
+            _mapLayer.Invalidate();
+            ClearHover();
+        }
         if (change.Property == KiiBrushProperty || change.Property == ObstacleBrushProperty) _mapLayer.Invalidate();
         if (change.Property == SceneProperty || change.Property == Show3DProperty)
         {
+            SetAndRaise(CoordinatesProperty, ref _coordinates, "");
             if (change.Property == SceneProperty) ResetPlacementRendering();
             _mapLayer.Dispose();
             RefreshViewInfo();
@@ -202,8 +223,8 @@ public class SceneView : Control
         SetAndRaise(Is3DActiveProperty, ref _is3DActive, _has3DScene && Show3D);
         SetAndRaise(ViewTitleProperty, ref _viewTitle, Is3DActive ? "Объёмный вид" : "Вид сверху");
         SetAndRaise(NavigationHintProperty, ref _navigationHint, Is3DActive
-            ? "Левая кнопка — вращение · Правая или Shift + левая — перемещение · Колёсико — масштаб."
-            : "Колёсико — масштаб · Перетаскивание — перемещение. Мелкие объекты отмечены маркерами.");
+            ? "ЛКМ — вращение · ПКМ — перемещение · Колесо — масштаб"
+            : "Колесо — масштаб · Перетаскивание — перемещение");
     }
 
     private void RefreshShadowControls()
@@ -322,7 +343,7 @@ public class SceneView : Control
         RadarPlacementResult3D? spatial = GetSpatialResult();
         using (context.PushClip(view.Plot))
         {
-            if (result is not null || spatial is not null) DrawCoverage(context, view, result, spatial);
+            if (!OnlyKii && (result is not null || spatial is not null)) DrawCoverage(context, view, result, spatial);
             DrawGrid(context, view, labels: false);
             context.DrawRectangle(null, new Pen(TextBrush, 1), view.Frame);
             _mapLayer.Draw(context, Bounds.Size, view.WorldToScreen, scene.Objects.Count,
@@ -342,6 +363,7 @@ public class SceneView : Control
             void DrawObject(DrawingContext drawing, SceneObject item, Pen? outline)
             {
                 bool kii = item.Type == SceneObjectType.Kii;
+                if (OnlyKii && !kii) return;
                 IBrush fill = kii ? KiiBrush : ObstacleBrush;
                 var polygon = item.Geometry.Footprint;
                 _mapLayer.DrawPolygon(drawing, polygon, fill, outline, view.Scale, kii || outline is not null);
@@ -360,6 +382,7 @@ public class SceneView : Control
         }
 
         DrawGrid(context, view, labels: true);
+        DrawScale(context, view.Plot, view.Scale, InfoBackground, TextBrush);
         DrawText(context, "Y, м", new Point(4, 2));
         FormattedText xTitle = Text("X, м");
         context.DrawText(xTitle, new Point(view.Plot.Right - xTitle.Width, Bounds.Height - xTitle.Height - 2));
@@ -429,12 +452,13 @@ public class SceneView : Control
             context.DrawGeometry(null, new Pen(GridBrush, 1.25), floor);
             using (context.PushOpacity(.8)) DrawGroundGrid(context, scene, projection);
             var placement = GetSpatialResult();
-            if (ShowShadowSlice && placement is not null) DrawRadioShadows(context, projection, placement);
+            if (!OnlyKii && ShowShadowSlice && placement is not null) DrawRadioShadows(context, projection, placement);
             UpdateRenderer3D(projection);
             context.DrawImage(_renderer3D.GetImage(_hoveredObject), projection.Plot);
             if (placement is not null) DrawSpatialPlacement(context, projection, placement);
         }
         DrawAxes3D(context, projection);
+        DrawScale(context, projection.Plot, projection.Scale, InfoBackground, TextBrush);
     }
 
     /// <summary>Возвращает расчёт только для сцены, которая сейчас отображается.</summary>
@@ -522,7 +546,7 @@ public class SceneView : Control
         if (result is not null)
         {
             double top = result.Radars.Max(radar => radar.Position.Z);
-            if (ShowCoverageVolume)
+            if (!OnlyKii && ShowCoverageVolume)
             {
                 if (result.Coverage.IsUnbounded)
                     rangeDomes = _coverageSurface ??= SpatialCoverageSurface.Create(result, RadarIndex);
@@ -538,7 +562,7 @@ public class SceneView : Control
 
     private void UpdateRenderer3D(SceneProjection3D projection)
     {
-        var result = GetSpatialResult();
+        var result = OnlyKii ? null : GetSpatialResult();
         if (result is not null && ShowCoverageVolume) _coverageSurface ??= SpatialCoverageSurface.Create(result, RadarIndex);
         if (result is not null && ShowRadioShadows && !_shadowVolumeReady)
         {
@@ -547,7 +571,7 @@ public class SceneView : Control
         }
         _renderer3D.Update(Scene!, projection, BrushColor(KiiBrush, Colors.DodgerBlue),
             BrushColor(ObstacleBrush, Colors.Gray), result is not null && ShowCoverageVolume ? _coverageSurface : null,
-            result is not null && ShowRadioShadows ? _shadowVolume : null);
+            result is not null && ShowRadioShadows ? _shadowVolume : null, OnlyKii);
     }
 
     private static Color BrushColor(IBrush brush, Color fallback) => brush is ISolidColorBrush solid
@@ -593,6 +617,23 @@ public class SceneView : Control
         }
     }
 
+    internal static void DrawScale(DrawingContext context, Rect plot, double scale, IBrush background, IBrush foreground)
+    {
+        if (plot.Width < 135 || plot.Height < 70 || scale <= 0) return;
+        double meters = GridStep(76 / scale);
+        double length = meters * scale;
+        var label = new FormattedText(meters >= 1000 ? $"{meters / 1000:0.##} км" : $"{meters:0.###} м",
+            CultureInfo.CurrentCulture, FlowDirection.LeftToRight, Typeface.Default, 11, foreground);
+        double x = plot.Right - length - 12, y = plot.Bottom - 11;
+        using (context.PushOpacity(.92))
+            context.DrawRectangle(background, null, new Rect(x - 7, y - 25, length + 14, 33), 4, 4);
+        var pen = new Pen(foreground, 1.5);
+        context.DrawLine(pen, new Point(x, y), new Point(x + length, y));
+        context.DrawLine(pen, new Point(x, y - 5), new Point(x, y));
+        context.DrawLine(pen, new Point(x + length, y - 5), new Point(x + length, y));
+        context.DrawText(label, new Point(x + (length - label.Width) / 2, y - 21));
+    }
+
     private static double GridStep(double target)
     {
         double magnitude = Math.Pow(10, Math.Floor(Math.Log10(target)));
@@ -611,6 +652,7 @@ public class SceneView : Control
         Point2D world = view.ToWorld(position);
         double radius = 7 / view.Scale;
         var candidates = scene.QueryObjectIndices(world.X - radius, world.Y - radius, world.X + radius, world.Y + radius);
+        if (OnlyKii) candidates.RemoveAll(i => scene.Objects[i].Type != SceneObjectType.Kii);
         foreach (int i in candidates)
             if (scene.Objects[i].Geometry.Footprint.Contains(world)) return scene.Objects[i];
 
@@ -633,6 +675,28 @@ public class SceneView : Control
 
     private static bool IsTiny(SceneObject item, Viewport view) =>
         Math.Max(item.Geometry.Size.Length, item.Geometry.Size.Width) * view.Scale < 5;
+
+    internal void UpdateCoordinates(Point screen)
+    {
+        Point2D? location = null;
+        string altitude = "";
+        if (Is3DActive && TryGetProjection3D(out var projection) && projection.Plot.Contains(screen))
+        {
+            var hit = Anchor3D(projection, screen);
+            location = new Point2D(hit.X, hit.Y);
+            altitude = $"   Z {hit.Z:0.#} м";
+        }
+        else if (!Is3DActive && TryGetViewport(out var view) && view.Plot.Contains(screen))
+            location = view.ToWorld(screen);
+        string label = "";
+        if (location is { } p && Scene?.Bounds.Footprint.Contains(p) == true)
+        {
+            label = $"X {p.X:0.#} м   Y {p.Y:0.#} м{altitude}";
+            if (Projector?.Unproject(p) is { } geo)
+                label += $"   ·   {geo.Latitude:F6}°   {geo.Longitude:F6}°";
+        }
+        SetAndRaise(CoordinatesProperty, ref _coordinates, label);
+    }
 
     private void UpdateHover(Point position)
     {
@@ -693,11 +757,13 @@ public class SceneView : Control
             e.Handled = true;
         }
         else UpdateHover(position);
+        UpdateCoordinates(position);
     }
 
     protected override void OnPointerExited(PointerEventArgs e)
     {
         base.OnPointerExited(e);
+        SetAndRaise(CoordinatesProperty, ref _coordinates, "");
         ClearHover();
     }
 

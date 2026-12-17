@@ -13,6 +13,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Content Include="../../Solver/examples/scene-?d.json;../../docs/examples/territory-demo.osm-project.json"
+             Link="Examples/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Folder Include="Models\" />
     <AvaloniaResource Include="Assets\**" />
     <InternalsVisibleTo Include="SceneGenerator.OpenStreetMap.DesktopChecks" />

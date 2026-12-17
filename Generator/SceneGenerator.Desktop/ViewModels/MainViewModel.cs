@@ -131,6 +131,7 @@ public partial class MainViewModel : ViewModelBase
     [NotifyPropertyChangedFor(nameof(HasErrors))]
     private string _errorMessage = string.Empty;
 
+    [ObservableProperty] private string? _exportFolder;
     public bool HasErrors => !string.IsNullOrEmpty(ErrorMessage);
 
     [ObservableProperty]
@@ -144,13 +145,25 @@ public partial class MainViewModel : ViewModelBase
         nameof(PreviousSceneCommand), nameof(NextSceneCommand))]
     private Scene? _selectedScene;
 
-    public string SelectedSceneSummary => SelectedScene is { } scene
-        ? $"{scene.Id}\n" +
-          $"Режим: {(scene.Mode == SceneMode.ThreeD ? "3D" : "2D")}\n" +
-          $"Объектов: {scene.Objects.Count}\n" +
-          $"Размеры: {scene.Bounds.Size.Length:0.##} × {scene.Bounds.Size.Width:0.##} × " +
-          $"{scene.Bounds.Size.Height:0.##} м"
-        : "Откройте или сгенерируйте сцены и выберите одну в списке.";
+    public string SelectedSceneSummary
+    {
+        get
+        {
+            if (SelectedScene is not { } scene) return "Откройте или сгенерируйте сцену.";
+            var source = GetSceneSource(scene);
+            var name = source.Type switch { "openstreetmap" => "© OpenStreetMap contributors",
+                "generated" => "Генератор", _ => "Вручную" };
+            var size = scene.Bounds.Size;
+            string height = scene.Mode == SceneMode.ThreeD
+                ? $"  ·  Высота до {scene.Objects.Max(o => o.Geometry.BaseElevation + o.Geometry.Height) - scene.Bounds.BaseElevation:0.##} м" : "";
+            string time = source.ElapsedSeconds is double seconds
+                ? (seconds < .01 ? "  ·  < 0,01 с" : $"  ·  {seconds:0.00} с") : "";
+            return $"{name}  ·  {size.Length:0.##} × {size.Width:0.##} м  ·  {size.Length * size.Width / 1e6:0.####} км²{time}\n" +
+                $"Зданий {scene.Objects.Count}  ·  КИИ {scene.KiiObjects.Count}  ·  Помех {scene.Objects.Count - scene.KiiObjects.Count}{height}";
+        }
+    }
+
+    [ObservableProperty] private SceneGenerator.OpenStreetMap.LocalCoordinateProjector? _projector;
 
     public ScenePlacementViewModel RadarPlacement { get; }
 
@@ -187,6 +200,7 @@ public partial class MainViewModel : ViewModelBase
         RadarPlacement = new ScenePlacementViewModel(
             placementService ?? new ScenePlacementService(new RadarPlacementSolver2D(), new RadarPlacementSolver3D()), outputFolderPicker,
             solverSettingsPicker ?? settingsFilePicker, confirmationService, GetPlacementSource);
+        RadarPlacement.Exported += folder => ExportFolder = folder;
         IsDarkTheme = Application.Current?.ActualThemeVariant == ThemeVariant.Dark;
     }
 
@@ -200,13 +214,22 @@ public partial class MainViewModel : ViewModelBase
         var retained = value.ToHashSet();
         foreach (var scene in _sceneDocuments.Keys.Where(scene => !retained.Contains(scene)).ToArray())
             _sceneDocuments.Remove(scene);
+        foreach (var scene in _warnings.Keys.Where(s => !retained.Contains(s)).ToArray()) _warnings.Remove(scene);
         RadarPlacement.RetainScenes(value);
     }
 
     partial void OnSelectedSceneChanged(Scene? value)
     {
         var source = value is null ? default : GetPlacementSource(value);
-        RadarPlacement.SelectScene(value, source.Source, source.OriginalJson, source.Unbounded);
+        Projector = null;
+        if (value != null && source.Source is { Type: "openstreetmap", Latitude: double lat, Longitude: double lon })
+        {
+            try { Projector = new(new() { Latitude = lat, Longitude = lon, Length = value.Bounds.Size.Length,
+                Width = value.Bounds.Size.Width }); }
+            catch (ArgumentException) { /* Старый файл без корректной геопривязки остаётся доступен в метрах. */ }
+        }
+        RadarPlacement.SelectScene(value, source.Source, source.OriginalJson, source.Unbounded,
+            value == null ? null : _warnings.GetValueOrDefault(value));
     }
 
     private (SceneSourceDto Source, string? OriginalJson, bool Unbounded) GetPlacementSource(Scene scene)
@@ -399,25 +422,36 @@ public partial class MainViewModel : ViewModelBase
         StatusText = "Генерация сцен…";
         try
         {
+            var timer = System.Diagnostics.Stopwatch.StartNew();
             GeneratedSceneSource generatedSource = new(settings);
             ISceneSource sceneSource = generatedSource;
+            IProgress<int> progress = new Progress<int>(n =>
+            {
+                if (IsGenerating) StatusText = $"Генерация сцены {n} из {settings.SceneCount}…";
+            });
             Scene[] generatedScenes = await Task.Run(() =>
             {
 
                 var scenes = new List<Scene>(settings.SceneCount);
-                foreach (Scene scene in sceneSource.GetScenes()) scenes.Add(scene);
+                foreach (Scene scene in sceneSource.GetScenes())
+                {
+                    scenes.Add(scene);
+                    if (scenes.Count % Math.Max(1, settings.SceneCount / 100) == 0) progress.Report(scenes.Count);
+                }
                 return scenes.ToArray();
             });
 
+            timer.Stop();
             _sceneSources = generatedScenes.Select((scene, index) => (scene, source: new SceneSourceDto
             {
                 Type = "generated",
                 Seed = generatedSource.Seed,
+                ElapsedSeconds = timer.Elapsed.TotalSeconds,
                 SequenceIndex = index + 1
             })).ToDictionary(item => item.scene, item => item.source);
             Scenes = Array.AsReadOnly(generatedScenes);
             SelectedScene = Scenes.FirstOrDefault();
-            StatusText = $"Сгенерировано сцен: {Scenes.Count}. Seed: {generatedSource.Seed}.";
+            StatusText = $"Сгенерировано сцен: {Scenes.Count} за {timer.Elapsed.TotalSeconds:0.00} с. Seed: {generatedSource.Seed}.";
         }
         catch (InvalidOperationException error)
         {
@@ -457,7 +491,13 @@ public partial class MainViewModel : ViewModelBase
         string? outputFolder = null;
         try
         {
-            outputFolder = await _outputFolderPicker.PickFolderAsync();
+            string? chosen = null;
+            if (!saveAll && _outputFolderPicker is IExportFilePicker picker)
+            {
+                chosen = await picker.PickJsonAsync(exports[0].FileName);
+                outputFolder = chosen == null ? null : Path.GetDirectoryName(chosen);
+            }
+            else outputFolder = await _outputFolderPicker.PickFolderAsync();
             if (outputFolder is null)
             {
                 StatusText = "Сохранение отменено.";
@@ -467,17 +507,19 @@ public partial class MainViewModel : ViewModelBase
             outputFolder = Path.GetFullPath(outputFolder);
             StatusText = "Сохранение сцен…";
             string? lastFile = null;
-            await Task.Run(() =>
+            await Task.Run(async () =>
             {
                 foreach (var item in exports)
                 {
-                    string path = GetAvailableScenePath(outputFolder, item.FileName);
-                    if (item.Json is { } json) JsonSceneExporter.ExportJson(json, path);
-                    else new JsonSceneExporter(item.Source).Export(item.Scene, path);
+                    string path = chosen ?? GetAvailableScenePath(outputFolder, item.FileName);
+                    string json = item.Json ?? new JsonSceneExporter(item.Source).Serialize(item.Scene);
+                    if (chosen != null) await ExportFiles.SaveAsAsync(path, temp => File.WriteAllTextAsync(temp, json));
+                    else JsonSceneExporter.ExportJson(json, path);
                     lastFile = path;
                     savedCount++;
                 }
             });
+            ExportFolder = outputFolder;
             StatusText = savedCount == 1
                 ? $"Сцена сохранена: {lastFile}"
                 : $"Сохранено сцен: {savedCount}. Папка: {outputFolder}";

@@ -191,7 +191,19 @@ public partial class OsmImportViewModel : ViewModelBase
         finally { IsBusy = false; }
     }
 
-    private OsmImportOptions ReadOptions() => new()
+    internal LocalCoordinateProjector? Projector { get; private set; }
+    internal bool ConfirmedSaveAs { get; init; }
+    private double _loadSeconds;
+    internal void ApplyOptions(OsmImportOptions options)
+    {
+        options.Validate();
+        Latitude = (decimal)options.Latitude; Longitude = (decimal)options.Longitude;
+        AreaLength = (decimal)options.Length; AreaWidth = (decimal)options.Width;
+        FloorHeight = (decimal)options.FloorHeight; DefaultHeight = (decimal)options.DefaultHeight;
+        IsThreeD = options.Mode == SceneMode.ThreeD;
+    }
+
+    internal OsmImportOptions ReadOptions() => new()
     {
         Latitude = (double)(Latitude ?? throw new ArgumentException("Введите широту числом с точкой или запятой.")),
         Longitude = (double)(Longitude ?? throw new ArgumentException("Введите долготу числом с точкой или запятой.")),
@@ -208,6 +220,7 @@ public partial class OsmImportViewModel : ViewModelBase
         _cancellation = new CancellationTokenSource();
         try
         {
+            var timer = System.Diagnostics.Stopwatch.StartNew();
             var options = ReadOptions();
             options.Validate();
             StatusText = "Получение данных и проверка контуров…";
@@ -223,6 +236,7 @@ public partial class OsmImportViewModel : ViewModelBase
                     string.Join(" ", document.Issues.Take(3)) + " Измените центр или увеличьте участок.");
             _cancellation.Token.ThrowIfCancellationRequested();
             _document = document;
+            Projector = new(document.Options);
             options = document.Options;
             var buildings = document.Buildings.Select(b => new OsmBuildingItemViewModel(b)).ToArray();
             var savedChoices = document.SavedProject?.Selections.ToDictionary(s => s.Id);
@@ -237,10 +251,7 @@ public partial class OsmImportViewModel : ViewModelBase
                 foreach (var item in buildings) item.IsKii = savedKiiIds.Contains(item.Id);
             Buildings = buildings;
             SelectedBuilding = Buildings.FirstOrDefault(b => b.IsKii);
-            Latitude = (decimal)options.Latitude; Longitude = (decimal)options.Longitude;
-            AreaLength = (decimal)options.Length; AreaWidth = (decimal)options.Width;
-            FloorHeight = (decimal)options.FloorHeight; DefaultHeight = (decimal)options.DefaultHeight;
-            IsThreeD = options.Mode == SceneMode.ThreeD;
+            ApplyOptions(options);
             LoadedLength = options.Length;
             LoadedWidth = options.Width;
             int known = document.Buildings.Count(b => b.Height.Origin == HeightOrigin.OsmHeight);
@@ -249,7 +260,8 @@ public partial class OsmImportViewModel : ViewModelBase
                 $"по умолчанию: {Buildings.Count - known - levels}.\n" +
                 $"Предупреждений: {document.Issues.Count}. Рельеф ровный, крыши плоские; building:part не моделируются.\n" +
                 string.Join("\n", document.Issues.Take(12)) + (document.Issues.Count > 12 ? "\n…" : "");
-            StatusText = "Отметьте хотя бы одно здание галочкой «КИИ». Изменения центра и размеров применяются при следующей загрузке.";
+            _loadSeconds = timer.Elapsed.TotalSeconds;
+            StatusText = $"Загружено за {_loadSeconds:0.00} с. Отметьте хотя бы одно здание галочкой «КИИ». Изменения центра и размеров применяются при следующей загрузке.";
             RefreshArea();
         }
         catch (OperationCanceledException) { StatusText = "Загрузка отменена. Прежний результат сохранён."; }
@@ -277,10 +289,12 @@ public partial class OsmImportViewModel : ViewModelBase
         {
             var selections = Buildings.Select(b => new OsmBuildingSelection(b.Id,
                 IsThreeD && b.Included ? Read(b.TopHeight, $"Высота {b.Id}") : b.Building.Height.Top, b.Included, b.IsHeightEdited)).ToArray();
+            var timer = System.Diagnostics.Stopwatch.StartNew();
             var reviewed = _document! with { Options = _document.Options with { Mode = IsThreeD ? SceneMode.ThreeD : SceneMode.TwoD } };
             string[] kiiIds = Buildings.Where(b => b.IsKii).Select(b => b.Id).ToArray();
             StatusText = "Создание сцены и проверка пересечений…";
-            OsmSceneSource source = await Task.Run(() => new OsmSceneSource(reviewed, kiiIds, selections, _cancellation.Token), _cancellation.Token);
+            OsmSceneSource source = await Task.Run(() => new OsmSceneSource(reviewed, kiiIds, selections, _cancellation.Token)
+                { ElapsedSeconds = _loadSeconds + timer.Elapsed.TotalSeconds }, _cancellation.Token);
             _cancellation.Token.ThrowIfCancellationRequested();
             if (source.SkippedBuildings.Count > 0)
             {
@@ -321,7 +335,9 @@ public partial class OsmImportViewModel : ViewModelBase
                 Selections = Buildings.Select(b => new OsmBuildingSelection(b.Id,
                     Read(b.TopHeight, $"Высота {b.Id}"), b.Included, b.IsHeightEdited)).ToArray()
             };
-            await project.SaveAsync(path);
+            if (ConfirmedSaveAs)
+                await SceneGenerator.Desktop.Services.ExportFiles.SaveAsAsync(path, temp => project.SaveAsync(temp));
+            else await project.SaveAsync(path);
             StatusText = "Проект импорта сохранён: исходные данные, привязка и правки высот. Это отдельный файл, не JSON сцены для решателя.";
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or FormatException or JsonException)

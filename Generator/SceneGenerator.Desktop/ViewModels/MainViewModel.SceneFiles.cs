@@ -16,6 +16,19 @@ public partial class MainViewModel
 {
     private readonly Dictionary<Scene, ImportedSceneDocument> _sceneDocuments = new();
 
+    private readonly Dictionary<Scene, string> _warnings = new();
+
+    private static string? CheckSolver(ImportedSceneDocument document)
+    {
+        try
+        {
+            if (document.Scene.Mode == SceneMode.ThreeD) new SceneJsonReader3D().Parse(document.Json);
+            else new SceneJsonReader2D().Parse(document.Json);
+            return null;
+        }
+        catch (Exception error) when (IsSceneFileError(error)) { return error.Message; }
+    }
+
     private bool CanOpenScenes => CanEditSettings && _settingsFilePicker is ISceneFilesPicker;
 
     [RelayCommand(CanExecute = nameof(CanOpenScenes))]
@@ -40,7 +53,14 @@ public partial class MainViewModel
                 try
                 {
                     string json = await SceneFileSolver.ReadInputAsync(path);
-                    loaded.Add(await Task.Run(() => importer.Parse(json)));
+                    StatusText = $"Проверка сцены {loaded.Count + errors.Count + 1} из {paths.Count}…";
+                    var document = await Task.Run(() => importer.Parse(json));
+                    loaded.Add(document);
+                    if (await Task.Run(() => CheckSolver(document)) is { } warning)
+                    {
+                        _warnings[document.Scene] = warning;
+                        errors.Add($"{Path.GetFileName(path)} доступна для просмотра. Расчёт недоступен. {warning}");
+                    }
                 }
                 catch (Exception error) when (IsSceneFileError(error))
                 {

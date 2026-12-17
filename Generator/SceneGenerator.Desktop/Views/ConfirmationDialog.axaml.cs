@@ -9,6 +9,7 @@ public partial class ConfirmationDialog : Window
     public ConfirmationDialog()
     {
         AvaloniaXamlLoader.Load(this);
+        KeyDown += (_, e) => { if (e.Key == Avalonia.Input.Key.Escape) { e.Handled = true; Close(false); } };
     }
 
     public ConfirmationDialog(string title, string message) : this()

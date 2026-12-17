@@ -44,6 +44,23 @@ public sealed class LocalCoordinateProjector : ICoordinateProjector
             _offsetY - Math.Sin(_lat) * Math.Cos(_lon) * dx - Math.Sin(_lat) * Math.Sin(_lon) * dy + Math.Cos(_lat) * dz);
     }
 
+    /// <summary>Пересечение нормали к локальной плоскости с поверхностью WGS84.</summary>
+    public (double Latitude, double Longitude) Unproject(Point2D point)
+    {
+        const double a = 6378137, k = 1 - 6.6943799901413165e-3;
+        double east = point.X - _offsetX, north = point.Y - _offsetY;
+        double s = Math.Sin(_lat), c = Math.Cos(_lat);
+        // Поворачиваем вокруг оси Земли на −lon. В этой системе восток совпадает с Y.
+        double x = Math.Sqrt(_x * _x + _y * _y) - s * north, z = _z + c * north;
+        double aa = c * c + s * s / k, bb = x * c + z * s / k;
+        double cc = x * x + east * east + z * z / k - a * a;
+        double up = -cc / (bb + Math.Sqrt(bb * bb - aa * cc));
+        x += up * c;
+        z += up * s;
+        return (Math.Atan2(z, k * double.Hypot(x, east)) * 180 / Math.PI,
+            (_lon + Math.Atan2(east, x)) * 180 / Math.PI);
+    }
+
     /// <summary>Переводит широту и долготу в радианах в геоцентрические координаты WGS84 на поверхности эллипсоида.</summary>
     private static (double X, double Y, double Z) ToEcef(double latitude, double longitude)
     {

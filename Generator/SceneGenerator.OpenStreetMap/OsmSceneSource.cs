@@ -12,6 +12,8 @@ public sealed record OsmSkippedBuilding(string Id, string Reason);
 public sealed class OsmSceneSource : ISceneSource
 {
     private readonly Scene _scene;
+    public OsmImportOptions Options { get; }
+    public double ElapsedSeconds { get; init; }
     public IReadOnlyList<OsmSkippedBuilding> SkippedBuildings { get; }
 
     /// <summary>Создаёт импортированную сцену с одним выбранным КИИ и пользовательскими правками зданий.</summary>
@@ -30,6 +32,7 @@ public sealed class OsmSceneSource : ISceneSource
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(document);
         document.Options.Validate();
+        Options = document.Options;
         var choices = selections?.ToDictionary(s => s.Id);
         var byId = document.Buildings.ToDictionary(b => b.Id);
         if (choices is not null && choices.Keys.Any(id => !byId.ContainsKey(id)))

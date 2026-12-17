@@ -18,6 +18,24 @@ public partial class OsmImportWindow : Window
         WindowSizing.FitToScreen(this, owner);
         _preview = this.FindControl<OsmBuildingsPreview>("Preview")!;
         _preview.BuildingPicked += SelectOnMap;
+        var cursor = this.FindControl<TextBlock>("MapCursor")!;
+        var hint = cursor.Text;
+        _preview.CursorMoved += point =>
+        {
+            if (point is { } p && DataContext is OsmImportViewModel { Projector: { } projector })
+            {
+                var geo = projector.Unproject(p);
+                cursor.Text = $"X {p.X:0.#} м   Y {p.Y:0.#} м   ·   {geo.Latitude:F6}°   {geo.Longitude:F6}°";
+            }
+            else cursor.Text = hint;
+        };
+        KeyDown += (_, e) =>
+        {
+            if (e.Key != Avalonia.Input.Key.Escape) return;
+            e.Handled = true;
+            if (DataContext is OsmImportViewModel { IsBusy: true } model) model.Cancel();
+            else Close();
+        };
     }
 
     private void SelectOnMap(OsmBuildingItemViewModel? item)

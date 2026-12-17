@@ -32,17 +32,19 @@ internal sealed class Scene3DRenderer : IDisposable
     private SpatialCoverageSurface? _surface;
     private SpatialCoverageSurface? _shadowSurface;
     private WriteableBitmap? _bitmap;
+    private bool _onlyKii;
     private bool _dirty;
     private int _highlighted = -2;
 
     /// <summary>Перестраивает кадр при изменении сцены, проекции или слоёв покрытия и радиотени.</summary>
     public void Update(Scene scene, SceneProjection3D projection, Color kiiColor, Color obstacleColor,
-        SpatialCoverageSurface? surface = null, SpatialCoverageSurface? shadows = null)
+        SpatialCoverageSurface? surface = null, SpatialCoverageSurface? shadows = null, bool onlyKii = false)
     {
-        if (ReferenceEquals(scene, _scene) && scene.Objects.Count == _objectCount &&
+        if (_onlyKii == onlyKii && ReferenceEquals(scene, _scene) && scene.Objects.Count == _objectCount &&
             projection == _projection && kiiColor == _kiiColor && obstacleColor == _obstacleColor &&
             ReferenceEquals(surface, _surface) && ReferenceEquals(shadows, _shadowSurface) && _bitmap is not null) return;
         if (!ReferenceEquals(scene, _scene)) _centers.Clear();
+        _onlyKii = onlyKii;
         _scene = scene; _projection = projection; _kiiColor = kiiColor; _obstacleColor = obstacleColor;
         _objectCount = scene.Objects.Count;
         _surface = surface;
@@ -70,6 +72,7 @@ internal sealed class Scene3DRenderer : IDisposable
         ];
         var visible = scene.QueryObjectIndices(corners.Min(p => p.X), corners.Min(p => p.Y),
             corners.Max(p => p.X), corners.Max(p => p.Y));
+        if (onlyKii) visible.RemoveAll(i => scene.Objects[i].Type != SceneObjectType.Kii);
         foreach (int index in visible) DrawObject(scene.Objects[index], index);
         foreach (int index in visible) DrawMarker(scene.Objects[index], index);
         if (surface is not null) DrawSurface(surface, _coverageLayer);
