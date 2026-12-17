@@ -31,10 +31,11 @@ public sealed record OsmImportOptions
     /// <summary>Вычисляет географические границы запроса с запасом вокруг прямоугольного участка.</summary>
     public GeographicBounds GetQueryBounds()
     {
-
-        double radius = double.Hypot(Length, Width) / 2 + 100;
-        double latitudeDelta = radius / 6330000 * 180 / Math.PI;
-        double longitudeDelta = latitudeDelta / Math.Cos((Math.Abs(Latitude) + latitudeDelta) * Math.PI / 180);
+        // X и Y независимы. Берём нижнюю оценку радиуса кривизны и широту дальней от экватора границы.
+        const double margin = 100;
+        double latitudeDelta = (Width / 2 + margin) / 6330000 * 180 / Math.PI;
+        double longitudeDelta = (Length / 2 + margin) / 6378137 * 180 / Math.PI /
+            Math.Cos((Math.Abs(Latitude) + latitudeDelta) * Math.PI / 180);
         if (Longitude - longitudeDelta < -180 || Longitude + longitudeDelta > 180)
             throw new ArgumentException("Участки, пересекающие меридиан 180°, пока не поддерживаются.");
         return new(Latitude - latitudeDelta, Longitude - longitudeDelta,

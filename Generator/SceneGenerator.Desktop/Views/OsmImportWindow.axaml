@@ -15,16 +15,22 @@
     <Border Padding="16" MinWidth="860" MinHeight="700"
             Width="{Binding #WindowScroll.Bounds.Width}" Height="{Binding #WindowScroll.Bounds.Height}">
     <Grid RowDefinitions="Auto,*,Auto" RowSpacing="10">
-        <StackPanel Spacing="4">
-            <TextBlock Text="Сцена по реальной территории" FontSize="24" FontWeight="SemiBold"
-                       Foreground="{DynamicResource AppAccent}"/>
-            <TextBlock Text="Контуры OSM → выбор КИИ → уточнение высот → просмотр и сохранение сцены"
-                       TextWrapping="Wrap"/>
-        </StackPanel>
+        <DockPanel>
+            <Button DockPanel.Dock="Right" Content="✕" Click="OnClose" Width="36" Height="32"
+                    IsVisible="{OnPlatform Default=False, Windows=True}"
+                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                    AutomationProperties.Name="Закрыть окно" ToolTip.Tip="Закрыть окно" Margin="8,0,0,0"/>
+            <StackPanel Spacing="4">
+                <TextBlock Text="Сцена по реальной территории" FontSize="24" FontWeight="SemiBold"
+                           Foreground="{DynamicResource AppAccent}"/>
+                <TextBlock Text="Контуры OSM → выбор КИИ → уточнение высот → просмотр и сохранение сцены"
+                           TextWrapping="Wrap"/>
+            </StackPanel>
+        </DockPanel>
         <Grid Grid.Row="1" ColumnDefinitions="290,*" ColumnSpacing="16">
             <Border Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource PanelBorder}"
                     BorderThickness="1" CornerRadius="8" Padding="14">
-                <Grid RowDefinitions="*,Auto" RowSpacing="12">
+                <Grid RowDefinitions="*,Auto,Auto" RowSpacing="8">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="0,0,16,0" Spacing="8" IsEnabled="{Binding CanEdit}">
                         <TextBlock Text="Центр и размеры области" FontSize="17" FontWeight="SemiBold"/>
@@ -50,9 +56,24 @@
                         <TextBox Text="{Binding OverpassEndpoint, Mode=TwoWay}" FontSize="11" TextWrapping="Wrap"/>
                         <TextBlock Text="Здесь задаётся центр области. КИИ выберите после загрузки. Размеры реальных зданий не подгоняются под ограничения случайной генерации."
                                    FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                        <TextBlock Text="{Binding QualityText}" TextWrapping="Wrap" FontSize="12"
+                                   Foreground="{DynamicResource TextSecondary}" Margin="0,6,0,0"/>
                     </StackPanel>
                 </ScrollViewer>
-                <StackPanel Grid.Row="1" Spacing="8" IsEnabled="{Binding CanEdit}">
+                <StackPanel Grid.Row="1" Spacing="5" IsVisible="{Binding HasSelectedBuilding}" IsEnabled="{Binding CanEdit}">
+                    <TextBlock FontWeight="SemiBold" Text="{Binding SelectedBuilding.Label}" ToolTip.Tip="{Binding SelectedBuilding.Label}"
+                               TextTrimming="CharacterEllipsis"/>
+                    <StackPanel Spacing="3" IsVisible="{Binding IsThreeD}">
+                        <Grid ColumnDefinitions="*,82" ColumnSpacing="6">
+                            <TextBlock Text="Высота от земли, м" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                            <NumericUpDown Grid.Column="1" Value="{Binding SelectedBuilding.TopHeight, Mode=TwoWay}"
+                                           Minimum="0.1" Maximum="1000" ShowButtonSpinner="False" VerticalAlignment="Center"/>
+                        </Grid>
+                        <TextBlock Text="{Binding SelectedBuilding.HeightDescription}" FontSize="12" TextWrapping="Wrap"/>
+                        <TextBlock Text="{Binding SelectedBuilding.GroundLabel}" FontSize="12" TextWrapping="Wrap"/>
+                    </StackPanel>
+                </StackPanel>
+                <StackPanel Grid.Row="2" Spacing="8" IsEnabled="{Binding CanEdit}">
                         <Button Content="Загрузить из OSM" Command="{Binding LoadOnlineCommand}"
                                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,8,0,0"/>
                         <Button Content="Открыть JSON / проект…" Command="{Binding OpenFileCommand}"
@@ -62,60 +83,60 @@
                 </StackPanel>
                 </Grid>
             </Border>
-            <Grid Grid.Column="1" RowDefinitions="3*,2*,Auto" RowSpacing="10">
+            <Grid Grid.Column="1" RowDefinitions="*,Auto" RowSpacing="8" IsEnabled="{Binding CanEdit}">
                 <Border Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource PanelBorder}"
                         BorderThickness="1" CornerRadius="8" ClipToBounds="True">
                     <DockPanel>
                         <TextBlock DockPanel.Dock="Top" Text="{Binding PreviewCaption}" TextWrapping="Wrap"
                                    Margin="10,6,10,0" FontSize="13" FontWeight="SemiBold"/>
-                        <controls:OsmBuildingsPreview Buildings="{Binding Buildings}"
-                        SelectedBuilding="{Binding SelectedBuilding, Mode=TwoWay}"
-                        AreaLength="{Binding LoadedLength}" AreaWidth="{Binding LoadedWidth}"
-                        AccentBrush="{DynamicResource AppAccent}" TextBrush="{DynamicResource TextPrimary}"
-                        GridBrush="{DynamicResource PanelBorder}" IsEnabled="{Binding CanEdit}"/>
+                        <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,Auto,Auto,Auto,*,Auto" ColumnSpacing="6" Margin="8,6">
+                            <Button Content="−" Click="OnZoomOut" ToolTip.Tip="Отдалить" AutomationProperties.Name="Отдалить"/>
+                            <TextBlock Grid.Column="1" Text="{Binding #Preview.ZoomText}" MinWidth="58" TextAlignment="Center" VerticalAlignment="Center"/>
+                            <Button Grid.Column="2" Content="+" Click="OnZoomIn" ToolTip.Tip="Приблизить" AutomationProperties.Name="Приблизить"/>
+                            <Button Grid.Column="3" Content="Вся карта" Click="OnFit"/>
+                            <TextBlock Grid.Column="5" Text="Север ↑" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                        </Grid>
+                        <TextBlock DockPanel.Dock="Bottom" FontSize="11" Margin="10,4,10,6" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextSecondary}"
+                                   Text="Колесо — масштаб · Потяните карту мышью · Щелчок — выбрать здание"/>
+                        <controls:OsmBuildingsPreview x:Name="Preview" Buildings="{Binding Buildings}"
+                            SelectedBuilding="{Binding SelectedBuilding, Mode=OneWay}"
+                            AreaLength="{Binding LoadedLength}" AreaWidth="{Binding LoadedWidth}"
+                            AccentBrush="{DynamicResource AppAccent}" TextBrush="{DynamicResource TextPrimary}"
+                            GridBrush="{DynamicResource PanelBorder}"/>
                     </DockPanel>
                 </Border>
-                <ListBox Grid.Row="1" ItemsSource="{Binding Buildings}" SelectedItem="{Binding SelectedBuilding, Mode=TwoWay}"
-                         IsEnabled="{Binding CanEdit}">
-                    <ListBox.ItemTemplate>
-                        <DataTemplate x:DataType="vm:OsmBuildingItemViewModel">
-                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-                                <CheckBox Content="В сцене" IsChecked="{Binding Included, Mode=TwoWay}" ToolTip.Tip="Включить здание в сцену"/>
-                                <TextBlock Grid.Column="1" Text="{Binding Label}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                                <CheckBox Grid.Column="2" Content="КИИ" IsChecked="{Binding IsKii, Mode=TwoWay}"/>
-                            </Grid>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
-                <Border Grid.Row="2" Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource PanelBorder}"
-                        BorderThickness="1" CornerRadius="8" Padding="12" IsEnabled="{Binding CanEdit}">
-                    <StackPanel Spacing="6">
-                        <TextBlock Text="Параметры выбранного здания" FontWeight="SemiBold"/>
-                        <TextBlock Text="{Binding KiiCount, StringFormat='Выбрано КИИ: {0}'}"/>
-                        <TextBlock Text="{Binding SelectedBuilding.Label}" TextTrimming="CharacterEllipsis"/>
-                        <Grid ColumnDefinitions="*,140" ColumnSpacing="10" IsVisible="{Binding IsThreeD}">
-                            <StackPanel Spacing="2">
-                                <TextBlock Text="Высота верхней точки от земли, м" TextWrapping="Wrap"/>
-                                <TextBlock Text="{Binding SelectedBuilding.HeightDescription}" FontSize="12" TextWrapping="Wrap"/>
-                                <TextBlock Text="{Binding SelectedBuilding.GroundLabel}" FontSize="12"/>
-                            </StackPanel>
-                            <NumericUpDown Grid.Column="1" Value="{Binding SelectedBuilding.TopHeight, Mode=TwoWay}"
-                                           Minimum="0.1" Maximum="1000" ShowButtonSpinner="False" VerticalAlignment="Center"/>
-                        </Grid>
-                    </StackPanel>
-                </Border>
+                <Grid Grid.Row="1" RowDefinitions="Auto,Auto" RowSpacing="6">
+                    <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
+                        <TextBox x:Name="BuildingSearch" PlaceholderText="Улица, дом, название или ID"
+                                 AutomationProperties.Name="Поиск здания"
+                                 Text="{Binding BuildingSearch, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                        <Button Grid.Column="1" Content="Сбросить" Command="{Binding ClearSearchCommand}" IsVisible="{Binding HasSearch}"/>
+                        <TextBlock Grid.Column="2" Text="{Binding SearchSummary}" FontSize="12" VerticalAlignment="Center"/>
+                        <Button Grid.Column="3" Content="К зданию" Click="OnFocusBuilding" IsEnabled="{Binding HasSelectedBuilding}"/>
+                    </Grid>
+                    <ListBox x:Name="BuildingList" Grid.Row="1" Height="128" ItemsSource="{Binding VisibleBuildings}"
+                             SelectedItem="{Binding SelectedBuilding, Mode=TwoWay}" AutoScrollToSelectedItem="True">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:OsmBuildingItemViewModel">
+                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                                    <CheckBox Content="В сцене" IsChecked="{Binding Included, Mode=TwoWay}" ToolTip.Tip="Включить здание в сцену"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding Label}" ToolTip.Tip="{Binding Label}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                    <CheckBox Grid.Column="2" Content="КИИ" IsChecked="{Binding IsKii, Mode=TwoWay}"/>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Grid>
             </Grid>
         </Grid>
         <StackPanel Grid.Row="2" Spacing="8">
-            <ScrollViewer MaxHeight="64" VerticalScrollBarVisibility="Auto">
-                <TextBlock Text="{Binding QualityText}" TextWrapping="Wrap" FontSize="12" Margin="0,0,16,0"/>
-            </ScrollViewer>
             <TextBlock Text="{Binding CreateSceneHint}" TextWrapping="Wrap" FontWeight="SemiBold"/>
             <Border IsVisible="{Binding HasErrors}" BorderBrush="{DynamicResource ErrorBrush}"
                     BorderThickness="1" CornerRadius="6" Padding="10" Background="{DynamicResource PanelBackground}">
                 <StackPanel Spacing="4">
                     <TextBlock Text="Не удалось выполнить операцию" FontWeight="SemiBold" Foreground="{DynamicResource ErrorBrush}"/>
-                    <ScrollViewer MaxHeight="85" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <ScrollViewer MaxHeight="50" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <TextBlock Text="{Binding ErrorMessage}" ToolTip.Tip="{Binding ErrorMessage}" TextWrapping="Wrap"
                                    Foreground="{DynamicResource ErrorBrush}" Margin="0,0,16,0"/>
                     </ScrollViewer>

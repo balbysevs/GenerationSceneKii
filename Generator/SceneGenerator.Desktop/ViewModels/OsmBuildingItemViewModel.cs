@@ -7,7 +7,17 @@ public partial class OsmBuildingItemViewModel : ViewModelBase
 {
     public OsmBuilding Building { get; }
     public string Id => Building.Id;
-    public string Label => $"{Building.Name} · {Id}";
+    public string Label { get; }
+    private readonly string _searchText;
+
+    internal static string Normalize(string value) => value.ToLowerInvariant().Replace('ё', 'е');
+
+    internal bool Matches(string[] terms)
+    {
+        foreach (var term in terms)
+            if (!_searchText.Contains(term, System.StringComparison.Ordinal)) return false;
+        return true;
+    }
     public string GroundLabel => $"Отметка нижней поверхности: {Building.Height.Base:0.##} м";
 
     [ObservableProperty]
@@ -35,6 +45,11 @@ public partial class OsmBuildingItemViewModel : ViewModelBase
     public OsmBuildingItemViewModel(OsmBuilding building)
     {
         Building = building;
+        string address = $"{building.Street} {building.HouseNumber}".Trim();
+        string title = address.Length == 0 ? building.Name :
+            building.Name == building.Street ? address : $"{address} · {building.Name}";
+        Label = $"{title} · {Id}";
+        _searchText = Normalize(Label);
         TopHeight = (decimal)building.Height.Top;
     }
 }

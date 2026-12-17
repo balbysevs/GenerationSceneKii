@@ -26,8 +26,63 @@ public sealed class OsmBuildingParser
         var issues = new List<string>();
         var consumedWays = new HashSet<long>();
         var identifiers = new HashSet<string>();
-        var elements = array.EnumerateArray().ToArray();
-        foreach (var element in elements.OrderBy(e => Text(e, "type") == "relation" ? 0 : 1))
+        var relations = new List<JsonElement>();
+        var ways = new List<JsonElement>();
+        foreach (var element in array.EnumerateArray())
+        {
+            switch (Text(element, "type"))
+            {
+                case "relation": relations.Add(element); break;
+                case "way": ways.Add(element); break;
+            }
+        }
+
+        // Сначала составные здания. Затем consumedWays доступен работникам только для чтения.
+        Merge(ParseBatch(relations, projector, options, consumedWays, cancellationToken));
+        int workers = Math.Clamp(Environment.ProcessorCount - 1, 1, 4);
+        if (ways.Count < 2000 || workers == 1)
+            Merge(ParseBatch(ways, projector, options, consumedWays, cancellationToken));
+        else
+        {
+            var chunks = ways.Chunk(512).ToArray();
+            var results = new Batch[chunks.Length];
+            var parallel = new ParallelOptions { CancellationToken = cancellationToken, MaxDegreeOfParallelism = workers };
+            try
+            {
+                Parallel.For(0, chunks.Length, parallel, i =>
+                    results[i] = ParseBatch(chunks[i], projector, options, consumedWays, cancellationToken));
+            }
+            catch (AggregateException error)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                throw new FormatException(error.InnerExceptions[0].Message, error);
+            }
+            // Порядок влияет на приоритет пересекающихся зданий и на список предупреждений.
+            foreach (var batch in results) Merge(batch);
+        }
+        return new(options, buildings.AsReadOnly(), issues.AsReadOnly(), data.Json, data.Source, data.LoadedAt, data.SavedProject);
+
+        void Merge(Batch batch)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            foreach (string id in batch.Ids)
+                if (!identifiers.Add(id)) throw new FormatException($"Повторяющийся объект {id}.");
+            if (buildings.Count + batch.Buildings.Count > 50000)
+                throw new FormatException("Найдено более 50 000 зданий. Уменьшите область.");
+            buildings.AddRange(batch.Buildings);
+            issues.AddRange(batch.Issues);
+        }
+    }
+
+    private sealed record Batch(List<string> Ids, List<OsmBuilding> Buildings, List<string> Issues);
+
+    private static Batch ParseBatch(IEnumerable<JsonElement> elements, LocalCoordinateProjector projector,
+        OsmImportOptions options, HashSet<long> consumedWays, CancellationToken cancellationToken)
+    {
+        var ids = new List<string>();
+        var buildings = new List<OsmBuilding>();
+        var issues = new List<string>();
+        foreach (var element in elements)
         {
             cancellationToken.ThrowIfCancellationRequested();
             string type = Text(element, "type");
@@ -37,7 +92,7 @@ public sealed class OsmBuildingParser
             if (!element.TryGetProperty("id", out var idElement) || !idElement.TryGetInt64(out long number))
                 throw new FormatException("У объекта OSM отсутствует корректный id.");
             string id = $"{type}/{number}";
-            if (!identifiers.Add(id)) throw new FormatException($"Повторяющийся объект {id}.");
+            ids.Add(id);
             if (type == "way" && consumedWays.Contains(number)) continue;
             try
             {
@@ -87,7 +142,9 @@ public sealed class OsmBuildingParser
                     issues.Add($"{id}: высота не распознана ({error.Message}); контур доступен в 2D.");
                     height = new(options.DefaultHeight, 0, HeightOrigin.Default);
                 }
-                string name = tags.GetValueOrDefault("name", tags.GetValueOrDefault("addr:street", "Здание"));
+                string? street = tags.GetValueOrDefault("addr:street") ?? tags.GetValueOrDefault("addr:place");
+                string? house = tags.GetValueOrDefault("addr:housenumber");
+                string name = tags.GetValueOrDefault("name", street ?? "Здание");
                 int partIndex = 0;
                 foreach (Polygon2D polygon in polygons)
                 {
@@ -97,10 +154,10 @@ public sealed class OsmBuildingParser
                         issues.Add($"{partId}: здание выходит за границы участка и не включено. Расширьте или сместите область.");
                         continue;
                     }
-                    buildings.Add(new(partId, name, polygon, height));
-                    if (buildings.Count > 5000) throw new FormatException("Найдено более 5000 зданий. Уменьшите область.");
+                    buildings.Add(new(partId, name, polygon, height) { Street = street, HouseNumber = house });
+                    if (buildings.Count > 50000) throw new FormatException("Найдено более 50 000 зданий. Уменьшите область.");
                 }
-                consumedWays.UnionWith(memberIds);
+                if (type == "relation") consumedWays.UnionWith(memberIds);
                 if (polygons.Count > 1) issues.Add($"{id}: раздельные внешние контуры представлены отдельными объектами.");
             }
             catch (Exception error) when (error is ArgumentException or InvalidOperationException or KeyNotFoundException)
@@ -108,7 +165,7 @@ public sealed class OsmBuildingParser
                 issues.Add($"{id}: {error.Message}");
             }
         }
-        return new(options, buildings.AsReadOnly(), issues.AsReadOnly(), data.Json, data.Source, data.LoadedAt, data.SavedProject);
+        return new(ids, buildings, issues);
     }
 
     /// <summary>Извлекает строковые теги объекта из JSON.</summary>
@@ -171,5 +228,5 @@ public sealed class OsmBuildingParser
         return ring.Take(ring.Count - 1).Select(p => projector.Project(p.Latitude, p.Longitude)).ToArray();
     }
 
-    private sealed record GeoPoint(double Latitude, double Longitude);
+    private readonly record struct GeoPoint(double Latitude, double Longitude);
 }

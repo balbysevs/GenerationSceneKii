@@ -6,6 +6,8 @@ public class Scene
 {
     private readonly List<SceneObject> _objects = new();
     private readonly List<SceneObject> _kiiObjects = new();
+    private readonly HashSet<string> _ids = new(StringComparer.Ordinal);
+    private FootprintGrid _grid = new();
     public IReadOnlyList<SceneObject> KiiObjects { get; }
 
     public string Id { get; }
@@ -47,11 +49,23 @@ public class Scene
         Mode = mode;
         Bounds = bounds;
         
+        _ids.Add(Kii.Id);
+        _grid.Add(Kii.Geometry.Footprint);
         _objects.Add(Kii);
         _kiiObjects.Add(Kii);
         KiiObjects = _kiiObjects.AsReadOnly();
         Objects = _objects.AsReadOnly();
     }
+    public List<int> QueryObjectIndices(double minX, double minY, double maxX, double maxY) =>
+        _grid.Query(minX, minY, maxX, maxY);
+
+    private bool Overlaps(Polygon2D footprint)
+    {
+        foreach (int i in _grid.Query(footprint.MinX, footprint.MinY, footprint.MaxX, footprint.MaxY))
+            if (_objects[i].Geometry.Footprint.Intersects(footprint)) return true;
+        return false;
+    }
+
     /// <summary>Проверяет геометрию и уникальность идентификатора КИИ и вставляет его перед помехами.</summary>
     public void AddKii(SceneObject kii)
     {
@@ -62,12 +76,20 @@ public class Scene
             Mode == SceneMode.TwoD && (kii.Geometry.BaseElevation != 0 || kii.Geometry.Height != 0) ||
             Mode == SceneMode.ThreeD && kii.Geometry.Height <= 0)
             throw new ArgumentException("Проверьте границы и высоту объекта КИИ.", nameof(kii));
-        if (_objects.Any(o => o.Id == kii.Id))
+        if (_ids.Contains(kii.Id))
             throw new ArgumentException("Объект с таким идентификатором уже существует в сцене.", nameof(kii));
-        if (_objects.Any(o => o.Geometry.IntersectsHorizontally(kii.Geometry)))
+        if (Overlaps(kii.Geometry.Footprint))
             throw new ArgumentException($"КИИ {kii.Id} пересекается с другим объектом сцены.", nameof(kii));
         _objects.Insert(_kiiObjects.Count, kii);
         _kiiObjects.Add(kii);
+        _ids.Add(kii.Id);
+        if (_objects.Count == _kiiObjects.Count) _grid.Add(kii.Geometry.Footprint);
+        else
+        {
+            // Вставка КИИ перед уже существующими помехами сдвигает их номера.
+            _grid = new FootprintGrid();
+            foreach (var item in _objects) _grid.Add(item.Geometry.Footprint);
+        }
     }
 
     /// <summary>Добавляет помеху в границах сцены, если её идентификатор уникален и основание не перекрывает другие объекты.</summary>
@@ -87,7 +109,7 @@ public class Scene
         if (Mode == SceneMode.ThreeD && obstacle.Geometry.Height <= 0)
             throw new ArgumentException("В режиме 3D высота помехи должна быть положительной.", nameof(obstacle));
 
-        if (_objects.Any(item => item.Id == obstacle.Id))
+        if (_ids.Contains(obstacle.Id))
         {
             throw new ArgumentException(
                 "Объект с таким идентификатором уже существует в сцене.",
@@ -100,13 +122,14 @@ public class Scene
                 "Помеха должна полностьюю находиться в границах сцены.",
                 nameof(obstacle));
         }
-        if (_objects.Any(item =>
-                item.Geometry.IntersectsHorizontally(obstacle.Geometry)))
+        if (Overlaps(obstacle.Geometry.Footprint))
         {
             throw new ArgumentException(
                 "Основание помехи пересекается с другим объектом сцены.",
                 nameof(obstacle));
         }
+        _ids.Add(obstacle.Id);
+        _grid.Add(obstacle.Geometry.Footprint);
         _objects.Add(obstacle);
     }
 }

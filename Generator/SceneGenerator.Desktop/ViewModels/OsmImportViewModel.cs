@@ -86,7 +86,7 @@ public partial class OsmImportViewModel : ViewModelBase
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(CreateSceneCommand))]
-    [NotifyPropertyChangedFor(nameof(CreateSceneHint))]
+    [NotifyPropertyChangedFor(nameof(CreateSceneHint), nameof(HasSelectedBuilding))]
     private OsmBuildingItemViewModel? _selectedBuilding;
 
     [ObservableProperty]
@@ -94,7 +94,39 @@ public partial class OsmImportViewModel : ViewModelBase
     [NotifyCanExecuteChangedFor(nameof(LoadOnlineCommand), nameof(OpenFileCommand), nameof(CreateSceneCommand), nameof(SaveProjectCommand))]
     private bool _isBusy;
 
-    public int KiiCount => Buildings.Count(b => b.IsKii);
+    [ObservableProperty] private string _buildingSearch = "";
+    [ObservableProperty] private IReadOnlyList<OsmBuildingItemViewModel> _visibleBuildings = [];
+
+    public bool HasSelectedBuilding => SelectedBuilding is not null;
+    public bool HasSearch => !string.IsNullOrWhiteSpace(BuildingSearch);
+    public string SearchSummary => $"Найдено {VisibleBuildings.Count} из {Buildings.Count}";
+
+    [RelayCommand]
+    private void ClearSearch() => BuildingSearch = "";
+
+    partial void OnBuildingSearchChanged(string value)
+    {
+        OnPropertyChanged(nameof(HasSearch));
+        FilterBuildings();
+    }
+
+    public void SelectOnMap(OsmBuildingItemViewModel? item)
+    {
+        if (item is not null && HasSearch && !VisibleBuildings.Contains(item)) ClearSearch();
+        SelectedBuilding = item;
+    }
+
+    private void FilterBuildings()
+    {
+        var terms = OsmBuildingItemViewModel.Normalize(BuildingSearch ?? "")
+            .Split(new[] { ' ', ',', '.', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+        var selected = SelectedBuilding;
+        VisibleBuildings = terms.Length == 0 ? Buildings : Buildings.Where(b => b.Matches(terms)).ToArray();
+        SelectedBuilding = selected is not null && VisibleBuildings.Contains(selected) ? selected : null;
+        OnPropertyChanged(nameof(SearchSummary));
+    }
+
+    public int KiiCount { get; private set; }
 
     partial void OnBuildingsChanged(IReadOnlyList<OsmBuildingItemViewModel>? oldValue, IReadOnlyList<OsmBuildingItemViewModel> newValue)
     {
@@ -102,12 +134,17 @@ public partial class OsmImportViewModel : ViewModelBase
         {
             foreach (var item in oldValue) item.PropertyChanged -= BuildingChanged;
         }
+        KiiCount = newValue.Count(b => b.IsKii);
         foreach (var item in newValue) item.PropertyChanged += BuildingChanged;
+        if (string.IsNullOrEmpty(BuildingSearch)) FilterBuildings();
+        else BuildingSearch = "";
         UpdateKiiSelection();
     }
     private void BuildingChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (args.PropertyName is nameof(OsmBuildingItemViewModel.IsKii) or nameof(OsmBuildingItemViewModel.Included)) UpdateKiiSelection();
+        if (args.PropertyName != nameof(OsmBuildingItemViewModel.IsKii) || sender is not OsmBuildingItemViewModel item) return;
+        KiiCount += item.IsKii ? 1 : -1;
+        UpdateKiiSelection();
     }
     private void UpdateKiiSelection()
     {
@@ -175,23 +212,30 @@ public partial class OsmImportViewModel : ViewModelBase
             options.Validate();
             StatusText = "Получение данных и проверка контуров…";
             if (useOnlineFactory && _onlineProviderFactory is not null) provider = _onlineProviderFactory();
-            var document = await new OsmImportService(provider).LoadAsync(options, _cancellation.Token);
+            var operation = _cancellation;
+            var progress = new Progress<string>(message =>
+            {
+                if (_cancellation == operation && !operation.IsCancellationRequested) StatusText = message;
+            });
+            var document = await new OsmImportService(provider).LoadAsync(options, operation.Token, progress);
             if (document.Buildings.Count == 0)
                 throw new InvalidOperationException("Внутри выбранной области не найдено подходящих зданий. " +
                     string.Join(" ", document.Issues.Take(3)) + " Измените центр или увеличьте участок.");
             _cancellation.Token.ThrowIfCancellationRequested();
             _document = document;
             options = document.Options;
-            Buildings = document.Buildings.Select(b => new OsmBuildingItemViewModel(b)).ToArray();
+            var buildings = document.Buildings.Select(b => new OsmBuildingItemViewModel(b)).ToArray();
             var savedChoices = document.SavedProject?.Selections.ToDictionary(s => s.Id);
-            foreach (var item in Buildings)
+            foreach (var item in buildings)
                 if (savedChoices is not null && savedChoices.TryGetValue(item.Id, out var choice))
                 {
                     item.Included = choice.Included;
                     item.TopHeight = (decimal)choice.TopHeight;
                 }
-            var savedKiiIds = document.SavedProject?.EffectiveKiiIds;
-            foreach (var item in Buildings) item.IsKii = savedKiiIds?.Contains(item.Id) == true;
+            var savedKiiIds = document.SavedProject?.EffectiveKiiIds.ToHashSet();
+            if (savedKiiIds is not null)
+                foreach (var item in buildings) item.IsKii = savedKiiIds.Contains(item.Id);
+            Buildings = buildings;
             SelectedBuilding = Buildings.FirstOrDefault(b => b.IsKii);
             Latitude = (decimal)options.Latitude; Longitude = (decimal)options.Longitude;
             AreaLength = (decimal)options.Length; AreaWidth = (decimal)options.Width;
@@ -238,14 +282,14 @@ public partial class OsmImportViewModel : ViewModelBase
             StatusText = "Создание сцены и проверка пересечений…";
             OsmSceneSource source = await Task.Run(() => new OsmSceneSource(reviewed, kiiIds, selections, _cancellation.Token), _cancellation.Token);
             _cancellation.Token.ThrowIfCancellationRequested();
-            foreach (var skipped in source.SkippedBuildings)
-            {
-                var item = Buildings.FirstOrDefault(b => b.Id == skipped.Id);
-                if (item is not null) item.Included = false;
-            }
             if (source.SkippedBuildings.Count > 0)
+            {
+                var skippedIds = source.SkippedBuildings.Select(s => s.Id).ToHashSet();
+                foreach (var item in Buildings)
+                    if (skippedIds.Contains(item.Id)) item.Included = false;
                 QualityText += $"\nАвтоматически исключено зданий: {source.SkippedBuildings.Count}.\n" +
                     string.Join("\n", source.SkippedBuildings.Select(b => $"{b.Id}: {b.Reason}"));
+            }
             SceneReady?.Invoke(source);
         }
         catch (OperationCanceledException) { StatusText = "Создание сцены отменено."; }

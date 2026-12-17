@@ -48,27 +48,104 @@ public sealed class OverpassDataProvider : IOsmDataProvider
     public static string CreateQuery(OsmImportOptions options)
     {
         options.Validate();
-        var b = options.GetQueryBounds();
+        return CreateQuery(options.GetQueryBounds());
+    }
+
+    private static string CreateQuery(GeographicBounds b)
+    {
         string box = string.Join(",", new[] { b.South, b.West, b.North, b.East }.Select(v => v.ToString("R", CultureInfo.InvariantCulture)));
         return $"[out:json][timeout:45];(way[\"building\"][\"building\"!=\"no\"]({box});relation[\"type\"=\"multipolygon\"][\"building\"][\"building\"!=\"no\"]({box}););out body geom;";
     }
 
-    /// <summary>Загружает проверенный ответ Overpass из свежего кэша либо выполняет запрос к серверу.</summary>
-    public async Task<OsmData> LoadAsync(OsmImportOptions options, CancellationToken cancellationToken = default)
+    public Task<OsmData> LoadAsync(OsmImportOptions options, CancellationToken cancellationToken = default) =>
+        LoadAsync(options, cancellationToken, null);
+
+    internal async Task<OsmData> LoadAsync(OsmImportOptions options, CancellationToken cancellationToken,
+        IProgress<string>? progress)
     {
-        string query = CreateQuery(options);
+        options.Validate();
+        var area = options.GetQueryBounds();
+        int columns = (int)Math.Ceiling(options.Length / 10000);
+        int rows = (int)Math.Ceiling(options.Width / 10000);
+        if (rows * columns == 1)
+        {
+            progress?.Report("Получение зданий OSM…");
+            try { return await LoadPartAsync(area, cancellationToken).ConfigureAwait(false); }
+            catch (SplitRequestException) when (Math.Max(options.Length, options.Width) >= 4000)
+            {
+                // Только одно дробление. При ограничении частоты или отмене повторов нет.
+                if (options.Length >= options.Width) columns = 2;
+                else rows = 2;
+            }
+        }
+
+        // Последовательная загрузка не создаёт всплеска запросов к публичному серверу.
+        using var buffer = new MemoryStream();
+        using var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions
+        {
+            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+        });
+        writer.WriteStartObject();
+        writer.WriteStartArray("elements");
+        var ids = new HashSet<(string Type, long Id)>();
+        DateTimeOffset oldest = DateTimeOffset.MaxValue;
+        for (int row = 0; row < rows; row++)
+        for (int col = 0; col < columns; col++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            progress?.Report($"Загрузка участка OSM {row * columns + col + 1} из {rows * columns}…");
+            var part = new GeographicBounds(Lat(row), Lon(col), Lat(row + 1), Lon(col + 1));
+            var data = await LoadPartAsync(part, cancellationToken).ConfigureAwait(false);
+            if (data.LoadedAt < oldest) oldest = data.LoadedAt;
+            using var doc = JsonDocument.Parse(data.Json);
+            var partIds = new HashSet<(string Type, long Id)>();
+            foreach (var element in doc.RootElement.GetProperty("elements").EnumerateArray())
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (element.ValueKind != JsonValueKind.Object || !element.TryGetProperty("type", out var type) ||
+                    type.ValueKind != JsonValueKind.String || !element.TryGetProperty("id", out var id) ||
+                    id.ValueKind != JsonValueKind.Number || !id.TryGetInt64(out long number))
+                    throw new FormatException("Не удалось определить тип или id объекта OSM.");
+                var key = (type.GetString()!, number);
+                if (!partIds.Add(key)) throw new FormatException($"Повторяющийся объект {key.Item1}/{number}.");
+                // out body geom возвращает весь контур даже на границе частей.
+                if (!ids.Add(key)) continue;
+                if (ids.Count > 50000) throw new FormatException("Слишком много элементов: уменьшите область импорта.");
+                element.WriteTo(writer);
+                if (writer.BytesCommitted + writer.BytesPending > MaximumBytes - 2)
+                    throw new IOException("Суммарный ответ превышает 32 МиБ. Уменьшите область.");
+            }
+        }
+        writer.WriteEndArray();
+        writer.WriteEndObject();
+        writer.Flush();
+        return new(Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length),
+            $"{_endpoint} ({rows * columns} ч.)", oldest);
+
+        double Lat(int i) => area.South + (area.North - area.South) * i / rows;
+        double Lon(int i) => area.West + (area.East - area.West) * i / columns;
+    }
+
+    private sealed class SplitRequestException(string message) : IOException(message);
+
+    private async Task<OsmData> LoadPartAsync(GeographicBounds area, CancellationToken cancellationToken)
+    {
+        string query = CreateQuery(area);
         string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(_endpoint + query))).ToLowerInvariant();
         string? cachePath = _cacheFolder is null ? null : Path.Combine(_cacheFolder, key + ".json");
         if (cachePath is not null && File.Exists(cachePath) && new FileInfo(cachePath).Length <= MaximumBytes &&
             DateTime.UtcNow - File.GetLastWriteTimeUtc(cachePath) < TimeSpan.FromDays(7))
         {
-            string cached = await File.ReadAllTextAsync(cachePath, cancellationToken);
             try
             {
+                string cached = await File.ReadAllTextAsync(cachePath, cancellationToken);
                 ValidateResponse(cached);
                 return new(cached, _endpoint + " (кэш)", File.GetLastWriteTimeUtc(cachePath));
             }
-            catch (Exception error) when (error is FormatException or JsonException) {                                       }
+            catch (Exception error) when (error is FormatException or JsonException or IOException or UnauthorizedAccessException)
+            {
+                // Повреждённая или удалённая запись не мешает загрузить свежие данные.
+            }
         }
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -81,21 +158,23 @@ public sealed class OverpassDataProvider : IOsmDataProvider
             using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
             if (response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.NotAcceptable)
                 throw new HttpRequestException("Overpass временно ограничил запросы. Повторите позднее или откройте сохранённый ответ.");
-            if (response.StatusCode is HttpStatusCode.GatewayTimeout or HttpStatusCode.ServiceUnavailable)
+            if (response.StatusCode == HttpStatusCode.GatewayTimeout)
+                throw new SplitRequestException("Сервер Overpass не успел подготовить ответ. Уменьшите область.");
+            if (response.StatusCode == HttpStatusCode.ServiceUnavailable)
                 throw new HttpRequestException("Сервер Overpass временно недоступен или перегружен. Повторите позднее, выберите другой сервер или откройте сохранённый JSON.");
             response.EnsureSuccessStatusCode();
-            if (response.Content.Headers.ContentLength > MaximumBytes) throw new IOException("Ответ превышает 32 МиБ. Уменьшите область.");
+            if (response.Content.Headers.ContentLength > MaximumBytes) throw new SplitRequestException("Ответ превышает 32 МиБ. Уменьшите область.");
             await using Stream stream = await response.Content.ReadAsStreamAsync(timeout.Token);
             using var buffer = new MemoryStream();
             byte[] chunk = new byte[81920];
             int read;
             while ((read = await stream.ReadAsync(chunk, timeout.Token)) != 0)
             {
-                if (buffer.Length + read > MaximumBytes) throw new IOException("Ответ превышает 32 МиБ. Уменьшите область.");
+                if (buffer.Length + read > MaximumBytes) throw new SplitRequestException("Ответ превышает 32 МиБ. Уменьшите область.");
                 buffer.Write(chunk, 0, read);
             }
             string json = Encoding.UTF8.GetString(buffer.GetBuffer(), 0, checked((int)buffer.Length));
-            ValidateResponse(json);
+            ValidateResponse(json, allowSplit: true);
             if (cachePath is not null)
             {
                 try
@@ -110,7 +189,10 @@ public sealed class OverpassDataProvider : IOsmDataProvider
                     }
                     finally { if (File.Exists(temporary)) File.Delete(temporary); }
                 }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException) {                                            }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    // Полученный ответ пригоден и без записи на диск.
+                }
             }
             return new(json, _endpoint.ToString(), DateTimeOffset.UtcNow);
         }
@@ -120,7 +202,7 @@ public sealed class OverpassDataProvider : IOsmDataProvider
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new HttpRequestException("Overpass не ответил вовремя. Повторите позднее или загрузите сохранённый JSON.");
+            throw new SplitRequestException("Overpass не ответил вовремя. Повторите позднее или загрузите сохранённый JSON.");
         }
     }
 
@@ -140,9 +222,13 @@ public sealed class OverpassDataProvider : IOsmDataProvider
     }
 
     /// <summary>Проверяет наличие массива элементов и отклоняет ответы Overpass с диагностикой ошибки.</summary>
-    private static void ValidateResponse(string json)
+    private static void ValidateResponse(string json, bool allowSplit = false)
     {
         using var doc = JsonDocument.Parse(json);
+        if (allowSplit && doc.RootElement.ValueKind == JsonValueKind.Object &&
+            doc.RootElement.TryGetProperty("remark", out var remark) && remark.ValueKind == JsonValueKind.String &&
+            remark.GetString()!.Contains("timed out", StringComparison.OrdinalIgnoreCase))
+            throw new SplitRequestException("Overpass не успел подготовить карту. Уменьшите область.");
         if (doc.RootElement.ValueKind != JsonValueKind.Object || doc.RootElement.TryGetProperty("remark", out _) ||
             !doc.RootElement.TryGetProperty("elements", out var elements) || elements.ValueKind != JsonValueKind.Array)
             throw new FormatException("Сервер вернул ошибку или неполный ответ Overpass.");

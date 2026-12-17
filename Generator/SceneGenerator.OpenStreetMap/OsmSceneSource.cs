@@ -31,12 +31,13 @@ public sealed class OsmSceneSource : ISceneSource
         ArgumentNullException.ThrowIfNull(document);
         document.Options.Validate();
         var choices = selections?.ToDictionary(s => s.Id);
-        if (choices is not null && choices.Keys.Any(id => !document.Buildings.Any(b => b.Id == id)))
+        var byId = document.Buildings.ToDictionary(b => b.Id);
+        if (choices is not null && choices.Keys.Any(id => !byId.ContainsKey(id)))
             throw new ArgumentException("Выбрано здание, отсутствующее в исходном импорте.");
         var included = document.Buildings.Where(b => choices is null || !choices.TryGetValue(b.Id, out var choice) || choice.Included).ToArray();
-        if (kiiIds.Any(id => !included.Any(b => b.Id == id)))
+        if (kiiIds.Any(id => !byId.ContainsKey(id) || choices?.GetValueOrDefault(id)?.Included == false))
             throw new ArgumentException("Каждый КИИ должен быть включён в сцену и присутствовать в импорте.", nameof(kiiIds));
-        var kii = included.Single(b => b.Id == kiiIds[0]);
+        var kii = byId[kiiIds[0]];
         bool threeD = document.Options.Mode == SceneMode.ThreeD;
         PolygonPrism3D Geometry(OsmBuilding b)
         {

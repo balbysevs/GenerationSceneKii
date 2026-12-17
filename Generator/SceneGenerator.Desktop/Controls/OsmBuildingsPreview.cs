@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using SceneGenerator.Core.Geometry;
 using SceneGenerator.Desktop.ViewModels;
+using SceneGenerator.Desktop.Controls.Rendering;
 
 namespace SceneGenerator.Desktop.Controls;
 
@@ -32,70 +33,182 @@ public sealed class OsmBuildingsPreview : Control
     static OsmBuildingsPreview() => AffectsRender<OsmBuildingsPreview>(BuildingsProperty, SelectedBuildingProperty,
         AreaLengthProperty, AreaWidthProperty, AccentBrushProperty, GridBrushProperty, TextBrushProperty);
 
+    private FootprintGrid _index = new();
+    private readonly FootprintLayer _layer = new();
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        _layer.Dispose();
+        base.OnDetachedFromVisualTree(e);
+    }
+
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
+        if (change.Property == AccentBrushProperty || change.Property == TextBrushProperty) _layer.Invalidate();
         if (change.Property == BuildingsProperty)
         {
+            _layer.Dispose();
+            _index = new FootprintGrid();
+            FitScene();
             if (change.OldValue is IReadOnlyList<OsmBuildingItemViewModel> oldItems)
                 foreach (var item in oldItems) item.PropertyChanged -= ItemChanged;
             if (change.NewValue is IReadOnlyList<OsmBuildingItemViewModel> newItems)
-                foreach (var item in newItems) item.PropertyChanged += ItemChanged;
+                foreach (var item in newItems)
+                {
+                    _index.Add(item.Building.Footprint);
+                    item.PropertyChanged += ItemChanged;
+                }
         }
     }
 
-    private void ItemChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => InvalidateVisual();
+    private void ItemChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        _layer.Invalidate();
+        InvalidateVisual();
+    }
 
+    public static readonly DirectProperty<OsmBuildingsPreview, string> ZoomTextProperty =
+        AvaloniaProperty.RegisterDirect<OsmBuildingsPreview, string>(nameof(ZoomText), view => view.ZoomText);
+    private string _zoomText = "100%";
+    public string ZoomText => _zoomText;
+    private double _zoom = 1;
+    private Point _center = new(.5, .5);
+    private IPointer? _pointer;
+    private Point _press, _last;
+    private bool _dragged;
+    public event Action<OsmBuildingItemViewModel?>? BuildingPicked;
+
+    private Rect Frame => new(Bounds.Size);
+    private double BaseScale => Math.Max(0, Math.Min((Bounds.Width - 24) / AreaLength, (Bounds.Height - 24) / AreaWidth));
+
+    // Храним центр в долях участка, чтобы изменение размера окна сохраняло положение карты.
     private (Rect Plot, double Scale) Layout()
     {
-        double scale = Math.Max(0, Math.Min((Bounds.Width - 40) / AreaLength, (Bounds.Height - 55) / AreaWidth));
-        return (new Rect((Bounds.Width - AreaLength * scale) / 2, 30, AreaLength * scale, AreaWidth * scale), scale);
+        double scale = BaseScale * _zoom;
+        double w = AreaLength * scale, h = AreaWidth * scale;
+        return (new Rect(Frame.Center.X - _center.X * w, Frame.Center.Y - _center.Y * h, w, h), scale);
+    }
+
+    private void SetView(double zoom, Point center)
+    {
+        _zoom = Math.Clamp(zoom, 1, 512);
+        _center = _zoom == 1 ? new(.5, .5) : new(Math.Clamp(center.X, 0, 1), Math.Clamp(center.Y, 0, 1));
+        SetAndRaise(ZoomTextProperty, ref _zoomText, $"{_zoom * 100:0}%");
+        InvalidateVisual();
+    }
+
+    public void FitScene() => SetView(1, new(.5, .5));
+    public void ZoomIn() => ZoomAt(Frame.Center, 1.5);
+    public void ZoomOut() => ZoomAt(Frame.Center, 1 / 1.5);
+
+    public void FocusSelected()
+    {
+        if (SelectedBuilding?.Building.Footprint is not { } polygon || BaseScale <= 0) return;
+        double scale = .6 * Math.Min(Bounds.Width / (polygon.MaxX - polygon.MinX),
+            Bounds.Height / (polygon.MaxY - polygon.MinY));
+        SetView(scale / BaseScale, new((polygon.MinX + polygon.MaxX) / (2 * AreaLength),
+            1 - (polygon.MinY + polygon.MaxY) / (2 * AreaWidth)));
+    }
+
+    private void ZoomAt(Point anchor, double factor)
+    {
+        var (plot, scale) = Layout();
+        if (scale <= 0) return;
+        double zoom = Math.Clamp(_zoom * factor, 1, 512);
+        Vector shift = (anchor - Frame.Center) * (1 - _zoom / zoom);
+        SetView(zoom, _center + new Vector(shift.X / plot.Width, shift.Y / plot.Height));
     }
 
     public override void Render(DrawingContext context)
     {
         base.Render(context);
-        if (Bounds.Width < 50 || Bounds.Height < 60) return;
         var (plot, scale) = Layout();
-        var gridPen = new Pen(GridBrush, 0.5);
+        if (scale <= 0) return;
+        using var clip = context.PushClip(Frame);
+        context.DrawRectangle(Brushes.Transparent, null, Frame);
+        var gridPen = new Pen(GridBrush, .5);
         for (int i = 0; i <= 10; i++)
         {
             double x = plot.X + plot.Width * i / 10, y = plot.Y + plot.Height * i / 10;
             context.DrawLine(gridPen, new Point(x, plot.Top), new Point(x, plot.Bottom));
             context.DrawLine(gridPen, new Point(plot.Left, y), new Point(plot.Right, y));
         }
-        foreach (var item in Buildings ?? [])
+        if (Buildings is not { Count: > 0 } items) return;
+        var transform = new Matrix(scale, 0, 0, -scale, plot.Left, plot.Bottom);
+        _layer.Draw(context, Bounds.Size, transform, items.Count, TopLevel.GetTopLevel(this)?.RenderScaling ?? 1, drawing =>
         {
-            var polygon = item.Building.Footprint;
-            var geometry = new StreamGeometry();
-            using (var stream = geometry.Open())
+            var normal = new Pen(TextBrush, .6 / scale);
+            foreach (int i in _index.Query((-plot.Left - 2) / scale, (plot.Bottom - Frame.Height - 2) / scale,
+                         (Frame.Width - plot.Left + 2) / scale, (plot.Bottom + 2) / scale))
             {
-                stream.SetFillRule(FillRule.EvenOdd);
-                foreach (var ring in new[] { polygon.Outer }.Concat(polygon.Holes))
-                {
-                    Point Map(Point2D p) => new(plot.X + p.X * scale, plot.Bottom - p.Y * scale);
-                    stream.BeginFigure(Map(ring[0]), true);
-                    foreach (var point in ring.Skip(1)) stream.LineTo(Map(point));
-                    stream.EndFigure(true);
-                }
+                var item = items[i];
+                _layer.DrawPolygon(drawing, item.Building.Footprint, Fill(item), normal, scale, item.IsKii);
             }
-            IBrush fill = !item.Included ? Brushes.DimGray : item.IsKii ? AccentBrush : item.IsEstimated ? Brushes.DarkGoldenrod : Brushes.SlateGray;
-            context.DrawGeometry(fill, new Pen(TextBrush, ReferenceEquals(item, SelectedBuilding) ? 2 : 0.6), geometry);
+        });
+        if (SelectedBuilding is { } current)
+        {
+            using var selected = context.PushTransform(transform);
+            _layer.DrawPolygon(context, current.Building.Footprint, Fill(current), new Pen(AccentBrush, 2.5 / scale), scale, true);
         }
-        var label = new FormattedText("Север ↑ · оранжевый — оценка высоты · щелчок — параметры · КИИ — галочкой в списке",
-            System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, Typeface.Default, 11, TextBrush);
-        context.DrawText(label, new Point(10, 8));
+    }
+
+    private IBrush Fill(OsmBuildingItemViewModel item) =>
+        !item.Included ? Brushes.DimGray : item.IsKii ? AccentBrush : item.IsEstimated ? Brushes.DarkGoldenrod : Brushes.SlateGray;
+
+    protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
+    {
+        base.OnPointerWheelChanged(e);
+        if (Buildings is not { Count: > 0 } || e.Delta.Y == 0) return;
+        ZoomAt(e.GetPosition(this), Math.Pow(1.25, Math.Clamp(e.Delta.Y, -4, 4)));
+        e.Handled = true;
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        if (_pointer is not null || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        _press = _last = e.GetPosition(this);
+        _pointer = e.Pointer;
+        _dragged = false;
+        e.Pointer.Capture(this);
+        e.Handled = true;
+    }
+
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        base.OnPointerMoved(e);
+        if (e.Pointer != _pointer) return;
+        Point position = e.GetPosition(this);
+        if (!_dragged && ((Vector)(position - _press)).Length < 4) return;
+        _dragged = true;
         var (plot, scale) = Layout();
         if (scale <= 0) return;
-        var position = e.GetPosition(this);
-        var point = new Point2D((position.X - plot.X) / scale, (plot.Bottom - position.Y) / scale);
-        SetCurrentValue(SelectedBuildingProperty, Buildings?.LastOrDefault(b => b.Building.Footprint.Contains(point)));
+        var delta = position - _last;
+        _last = position;
+        SetView(_zoom, _center - new Vector(delta.X / plot.Width, delta.Y / plot.Height));
         e.Handled = true;
+    }
+
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        base.OnPointerCaptureLost(e);
+        _pointer = null;
+    }
+
+    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    {
+        base.OnPointerReleased(e);
+        if (e.Pointer != _pointer || e.InitialPressMouseButton != MouseButton.Left) return;
+        _pointer = null;
+        e.Pointer.Capture(null);
+        e.Handled = true;
+        var (plot, scale) = Layout();
+        var position = e.GetPosition(this);
+        if (_dragged || scale <= 0 || ((Vector)(position - _press)).Length >= 4) return;
+        var point = new Point2D((position.X - plot.X) / scale, (plot.Bottom - position.Y) / scale);
+        var hit = _index.Query(point.X, point.Y, point.X, point.Y)
+            .Select(i => Buildings![i]).LastOrDefault(b => b.Building.Footprint.Contains(point));
+        BuildingPicked?.Invoke(hit);
     }
 }

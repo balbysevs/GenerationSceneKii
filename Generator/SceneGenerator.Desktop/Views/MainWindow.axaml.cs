@@ -13,6 +13,8 @@ public partial class MainWindow : Window
         WindowSizing.FitToScreen(this);
     }
 
+    private void OnClose(object? sender, RoutedEventArgs e) => Close();
+
     private void OnZoomIn(object? sender, RoutedEventArgs e) =>
         this.FindControl<SceneView>("SceneViewport")?.ZoomIn();
 

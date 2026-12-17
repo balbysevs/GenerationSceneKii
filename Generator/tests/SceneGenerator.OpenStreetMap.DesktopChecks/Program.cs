@@ -68,6 +68,26 @@ async Task RunViewModelChecks()
  await model.OpenFileCommand.ExecuteAsync(null);
  Check(model.Buildings.Count == 4 && model.SelectedBuilding?.Id == "way/1", "demo opens with its saved KII");
  Check(model.CreateSceneCommand.CanExecute(null), "demo can be used immediately after opening");
+ var searchModel = new OsmImportViewModel(new SlowProvider(), () => Task.FromResult<string?>(null));
+ var original = model.Buildings[0].Building;
+ var testBuildings = Enumerable.Range(1, 50000).Select(i => new OsmBuildingItemViewModel(original with {
+     Name = "Магазин", Street = i == 43210 ? "Берёзовая улица" : "Лесная улица", HouseNumber = i.ToString(), Id = $"way/{i}"
+ })).ToArray();
+ searchModel.Buildings = testBuildings;
+ testBuildings[0].IsKii = true;
+ testBuildings[1].Included = false;
+ searchModel.BuildingSearch = "  БЕРЕЗОВАЯ, 43210  ";
+ Check(searchModel.VisibleBuildings.Single() == testBuildings[43209], "find a named building by street and house in 50k");
+ searchModel.BuildingSearch = "магазин way/43210";
+ Check(searchModel.VisibleBuildings.Single() == testBuildings[43209], "search title and id");
+ searchModel.BuildingSearch = "несуществующая";
+ Check(searchModel.VisibleBuildings.Count == 0 && searchModel.KiiCount == 1, "empty results keep selected KIIs");
+ searchModel.SelectOnMap(testBuildings[1]);
+ Check(!searchModel.HasSearch && searchModel.VisibleBuildings.Count == 50000 && !testBuildings[1].Included,
+       "map restores list without changing exclusions");
+ searchModel.BuildingSearch = "лесная";
+ searchModel.Buildings = model.Buildings;
+ Check(!searchModel.HasSearch && searchModel.VisibleBuildings.Count == 4, "new territory resets filter");
  Check(model.QualityText.Contains("Предупреждений: 1"), "quality warnings remain visible before import");
  await model.CreateSceneCommand.ExecuteAsync(null);
  Check(delivered == 1 && result is not null && model.ErrorMessage == "", "using demo delivers a scene without an extra acknowledgement");
@@ -180,13 +200,43 @@ async Task Run(IClassicDesktopStyleApplicationLifetime desktop)
  Check(model.SelectedBuilding?.Id=="way/1"&&preview.SelectedBuilding?.Id=="way/1","list selection synchronizes preview and KII");
  var target=model.Buildings.Single(b=>b.Id=="way/2");
  var centre=target.Building.Footprint.GetCenterPoint();
- double scale=Math.Min((preview.Bounds.Width-40)/preview.AreaLength,(preview.Bounds.Height-55)/preview.AreaWidth);
- var click=new Point((preview.Bounds.Width-preview.AreaLength*scale)/2+centre.X*scale,30+preview.AreaWidth*scale-centre.Y*scale);
+ Check(window.WindowDecorations == WindowDecorations.Full && main.WindowDecorations == WindowDecorations.Full,
+     "both windows request system decorations");
+ double scale=Math.Min((preview.Bounds.Width-24)/preview.AreaLength,(preview.Bounds.Height-24)/preview.AreaWidth);
+ var click=new Point(preview.Bounds.Width/2+(centre.X-preview.AreaLength/2)*scale,
+     preview.Bounds.Height/2-(centre.Y-preview.AreaWidth/2)*scale);
  var pointer=new Avalonia.Input.Pointer(1,PointerType.Mouse,true);
- var input=new PointerPressedEventArgs(preview,pointer,window,preview.TranslatePoint(click,window)!.Value,0,new PointerPointProperties(RawInputModifiers.LeftMouseButton,PointerUpdateKind.LeftButtonPressed),KeyModifiers.None,1);
- typeof(OsmBuildingsPreview).GetMethod("OnPointerPressed",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(preview,[input]);
+ Point InWindow(Point p) => preview.TranslatePoint(p,window)!.Value;
+ void Input(string name, PointerEventArgs args) =>
+     typeof(OsmBuildingsPreview).GetMethod(name,BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(preview,[args]);
+ void Press(Point p) => Input("OnPointerPressed",new PointerPressedEventArgs(preview,pointer,window,InWindow(p),0,
+     new PointerPointProperties(RawInputModifiers.LeftMouseButton,PointerUpdateKind.LeftButtonPressed),KeyModifiers.None,1));
+ void Release(Point p) => Input("OnPointerReleased",new PointerReleasedEventArgs(preview,pointer,window,InWindow(p),0,
+     new PointerPointProperties(RawInputModifiers.None,PointerUpdateKind.LeftButtonReleased),KeyModifiers.None,MouseButton.Left));
+ Input("OnPointerWheelChanged",new PointerWheelEventArgs(preview,pointer,window,InWindow(click),0,new PointerPointProperties(),KeyModifiers.None,new Vector(0,3)));
+ Check(preview.ZoomText!="100%", "wheel zooms near cursor");
+ var moved = click + new Vector(25, 16);
+ Press(click);
+ Input("OnPointerMoved",new PointerEventArgs(InputElement.PointerMovedEvent,preview,pointer,window,InWindow(moved),0,
+     new PointerPointProperties(RawInputModifiers.LeftMouseButton,PointerUpdateKind.Other),KeyModifiers.None));
+ Release(moved);
+ Check(model.SelectedBuilding?.Id=="way/1", "dragging keeps previous selection");
+ await Capture(window,"osm-moved.png");
+ Press(moved);
+ Release(moved);
  await Task.Delay(40);
- Check(model.SelectedBuilding?.Id=="way/2",$"clicking footprint selects KII through binding; vm={model.SelectedBuilding?.Id}; preview={preview.SelectedBuilding?.Id}; input={input.GetPosition(preview)}; click={click}; bounds={preview.Bounds}; centre={centre}; enabled={preview.IsEffectivelyEnabled}");
+ Check(model.SelectedBuilding?.Id=="way/2",$"clicking footprint selects KII through binding; vm={model.SelectedBuilding?.Id}; preview={preview.SelectedBuilding?.Id}; click={click}; bounds={preview.Bounds}; centre={centre}; enabled={preview.IsEffectivelyEnabled}");
+ preview.FocusSelected();
+ Check(preview.ZoomText!="100%", "focus zooms in");
+ preview.FitScene();
+ Check(preview.ZoomText=="100%", "map reset");
+ var search = window.FindControl<TextBox>("BuildingSearch")!;
+ search.Text="way/1";
+ await Task.Delay(50);
+ Check(list.ItemCount==1 && preview.Buildings!.Count==4, "search keeps all map footprints");
+ model.SelectOnMap(target);
+ await Task.Delay(50);
+ Check(list.ItemCount==4 && ReferenceEquals(list.SelectedItem,target), "a map pick outside results clears search");
  list.SelectedIndex=model.Buildings.ToList().FindIndex(b=>b.Id=="way/1");await Task.Delay(40);
  Check(preview.SelectedBuilding?.Id=="way/1","preview binding survives direct pointer selection");
  Check(ReferenceEquals(vm.Scenes,old),"old series preserved before commit");

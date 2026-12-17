@@ -96,6 +96,7 @@ public class SceneView : Control
     public IBrush InfoBackground { get => GetValue(InfoBackgroundProperty); set => SetValue(InfoBackgroundProperty, value); }
     public string ZoomText => _zoomText;
 
+    private readonly FootprintLayer _mapLayer = new();
     private readonly Scene3DRenderer _renderer3D = new();
     private static readonly IBrush CoverageBrush = new SolidColorBrush(Color.Parse("#5031B783"));
     private static readonly IBrush CoverageOutline = new SolidColorBrush(Color.Parse("#6631876E"));
@@ -159,9 +160,11 @@ public class SceneView : Control
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
+        if (change.Property == KiiBrushProperty || change.Property == ObstacleBrushProperty) _mapLayer.Invalidate();
         if (change.Property == SceneProperty || change.Property == Show3DProperty)
         {
             if (change.Property == SceneProperty) ResetPlacementRendering();
+            _mapLayer.Dispose();
             RefreshViewInfo();
             RefreshShadowControls();
             if (change.Property == SceneProperty || !Is3DActive) _renderer3D.Dispose();
@@ -236,6 +239,7 @@ public class SceneView : Control
     {
         _renderer3D.Dispose();
         ResetPlacementRendering();
+        _mapLayer.Dispose();
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -321,19 +325,34 @@ public class SceneView : Control
             if (result is not null || spatial is not null) DrawCoverage(context, view, result, spatial);
             DrawGrid(context, view, labels: false);
             context.DrawRectangle(null, new Pen(TextBrush, 1), view.Frame);
-            foreach (SceneObject item in scene.Objects)
+            _mapLayer.Draw(context, Bounds.Size, view.WorldToScreen, scene.Objects.Count,
+                TopLevel.GetTopLevel(this)?.RenderScaling ?? 1, drawing =>
             {
-                StreamGeometry geometry = CreateGeometry(item.Geometry.Footprint, view);
-                IBrush fill = item.Type == SceneObjectType.Kii ? KiiBrush : ObstacleBrush;
-                bool hovered = ReferenceEquals(item, _hoveredObject);
-                context.DrawGeometry(fill, hovered ? new Pen(KiiBrush, 2) : null, geometry);
+                var min = view.ToWorld(new Point(view.Plot.Left - 4, view.Plot.Bottom + 4));
+                var max = view.ToWorld(new Point(view.Plot.Right + 4, view.Plot.Top - 4));
+                foreach (int i in scene.QueryObjectIndices(min.X, min.Y, max.X, max.Y))
+                    DrawObject(drawing, scene.Objects[i], null);
+            });
+            if (_hoveredObject is { } hovered)
+            {
+                using var transform = context.PushTransform(view.WorldToScreen);
+                DrawObject(context, hovered, new Pen(KiiBrush, 2 / view.Scale));
+            }
 
-                if (IsTiny(item, view))
+            void DrawObject(DrawingContext drawing, SceneObject item, Pen? outline)
+            {
+                bool kii = item.Type == SceneObjectType.Kii;
+                IBrush fill = kii ? KiiBrush : ObstacleBrush;
+                var polygon = item.Geometry.Footprint;
+                _mapLayer.DrawPolygon(drawing, polygon, fill, outline, view.Scale, kii || outline is not null);
+                if (IsTiny(item, view) && (kii || outline is not null || scene.Objects.Count < 500))
                 {
-                    Point marker = view.ToScreen(item.Geometry.Footprint.GetCenterPoint());
-                    context.DrawEllipse(fill, hovered ? new Pen(KiiBrush, 2) : null, marker, 2.5, 2.5);
+                    var center = polygon.GetCenterPoint();
+                    double radius = 2.5 / view.Scale;
+                    drawing.DrawEllipse(fill, outline, new Point(center.X, center.Y), radius, radius);
                 }
             }
+
             if (result is not null)
                 DrawRadarMarkers(context, VisibleRadars(result.Radars).Select(radar => view.ToScreen(new Point2D(radar.Position.X, radar.Position.Y))));
             if (spatial is not null)
@@ -590,16 +609,20 @@ public class SceneView : Control
         }
         if (Scene is not { } scene || !TryGetViewport(out Viewport view) || !view.Plot.Contains(position)) return null;
         Point2D world = view.ToWorld(position);
-        foreach (SceneObject item in scene.Objects)
-            if (item.Geometry.Footprint.Contains(world)) return item;
+        double radius = 7 / view.Scale;
+        var candidates = scene.QueryObjectIndices(world.X - radius, world.Y - radius, world.X + radius, world.Y + radius);
+        foreach (int i in candidates)
+            if (scene.Objects[i].Geometry.Footprint.Contains(world)) return scene.Objects[i];
 
         SceneObject? nearest = null;
         double bestDistance = 7;
-        foreach (SceneObject item in scene.Objects)
+        foreach (int i in candidates)
         {
+            var item = scene.Objects[i];
+            if (!IsTiny(item, view)) continue;
             Point center = view.ToScreen(item.Geometry.Footprint.GetCenterPoint());
             double distance = double.Hypot(center.X - position.X, center.Y - position.Y);
-            if (IsTiny(item, view) && distance < bestDistance)
+            if (distance < bestDistance)
             {
                 nearest = item;
                 bestDistance = distance;
@@ -794,22 +817,5 @@ public class SceneView : Control
             Frame.Top + (MaxY - point.Y) * Scale);
         public Point2D ToWorld(Point point) => new(MinX + (point.X - Frame.Left) / Scale,
             MaxY - (point.Y - Frame.Top) / Scale);
-    }
-
-    private static StreamGeometry CreateGeometry(Polygon2D footprint, Viewport view)
-    {
-        var geometry = new StreamGeometry();
-        using StreamGeometryContext drawing = geometry.Open();
-        drawing.SetFillRule(FillRule.EvenOdd);
-        DrawRing(drawing, footprint.Outer, view);
-        foreach (IReadOnlyList<Point2D> hole in footprint.Holes) DrawRing(drawing, hole, view);
-        return geometry;
-    }
-
-    private static void DrawRing(StreamGeometryContext drawing, IReadOnlyList<Point2D> points, Viewport view)
-    {
-        drawing.BeginFigure(view.ToScreen(points[0]), isFilled: true);
-        for (int index = 1; index < points.Count; index++) drawing.LineTo(view.ToScreen(points[index]));
-        drawing.EndFigure(isClosed: true);
     }
 }

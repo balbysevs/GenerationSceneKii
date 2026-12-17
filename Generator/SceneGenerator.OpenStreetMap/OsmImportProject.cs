@@ -35,12 +35,13 @@ public sealed record OsmImportProject
         if (project.Selections.Any(s => s is null || string.IsNullOrWhiteSpace(s.Id) || !double.IsFinite(s.TopHeight) || s.TopHeight <= 0 || s.TopHeight > 1000) ||
             project.Selections.Select(s => s.Id).Distinct().Count() != project.Selections.Count)
             throw new FormatException("Некорректные высоты или повторяющиеся здания в проекте импорта.");
+        var excluded = project.Selections.Where(s => !s.Included).Select(s => s.Id).ToHashSet();
         if ((project.Format == "scene-generator-osm-project-v2" && (project.KiiIds is null || project.KiiIds.Count == 0)) ||
             (project.Format == "scene-generator-osm-project-v1" && project.KiiIds is not null) ||
             project.EffectiveKiiIds.Any(string.IsNullOrWhiteSpace) ||
             project.EffectiveKiiIds.Distinct().Count() != project.EffectiveKiiIds.Count ||
             (project.KiiIds is not null && project.KiiId is not null) ||
-            project.EffectiveKiiIds.Any(id => project.Selections.Any(s => s.Id == id && !s.Included)))
+            project.EffectiveKiiIds.Any(excluded.Contains))
             throw new FormatException("Некорректный список КИИ в проекте импорта.");
         return project;
     }

@@ -19,6 +19,10 @@ internal sealed class Scene3DRenderer : IDisposable
     private SceneProjection3D _projection;
     private Color _kiiColor, _obstacleColor;
     private int _objectCount;
+    private readonly Dictionary<Polygon2D, Point2D> _centers = [];
+    private readonly List<double> _crossings = [];
+    // Временный буфер для однотипных крыш, без массива на каждое здание в каждом кадре.
+    private readonly Dictionary<int, Vertex[][]> _simpleRoofs = [];
     private int _width, _height;
     private double _scaleX, _scaleY;
     private int[] _pixels = [], _displayPixels = [], _owners = [];
@@ -38,6 +42,7 @@ internal sealed class Scene3DRenderer : IDisposable
         if (ReferenceEquals(scene, _scene) && scene.Objects.Count == _objectCount &&
             projection == _projection && kiiColor == _kiiColor && obstacleColor == _obstacleColor &&
             ReferenceEquals(surface, _surface) && ReferenceEquals(shadows, _shadowSurface) && _bitmap is not null) return;
+        if (!ReferenceEquals(scene, _scene)) _centers.Clear();
         _scene = scene; _projection = projection; _kiiColor = kiiColor; _obstacleColor = obstacleColor;
         _objectCount = scene.Objects.Count;
         _surface = surface;
@@ -55,8 +60,18 @@ internal sealed class Scene3DRenderer : IDisposable
         }
         _scaleX = width / projection.Plot.Width; _scaleY = height / projection.Plot.Height;
         Array.Clear(_pixels); Array.Fill(_depth, float.NegativeInfinity); Array.Fill(_owners, -1);
-        for (int index = 0; index < scene.Objects.Count; index++) DrawObject(scene.Objects[index], index);
-        for (int index = 0; index < scene.Objects.Count; index++) DrawMarker(scene.Objects[index], index);
+        // Видимая область на плане ограничена лучами через углы окна на высоте земли и самых высоких крыш.
+        var plot = projection.Plot.Inflate(4);
+        double shift = scene.Bounds.Height * projection.VerticalScale * projection.UpZ * projection.Scale;
+        Point2D[] corners = [
+            projection.ToGround(plot.TopLeft), projection.ToGround(plot.TopRight),
+            projection.ToGround(plot.BottomLeft + new Vector(0, shift)),
+            projection.ToGround(plot.BottomRight + new Vector(0, shift))
+        ];
+        var visible = scene.QueryObjectIndices(corners.Min(p => p.X), corners.Min(p => p.Y),
+            corners.Max(p => p.X), corners.Max(p => p.Y));
+        foreach (int index in visible) DrawObject(scene.Objects[index], index);
+        foreach (int index in visible) DrawMarker(scene.Objects[index], index);
         if (surface is not null) DrawSurface(surface, _coverageLayer);
         if (shadows is not null) DrawSurface(shadows, _shadowLayer);
         _dirty = true;
@@ -148,14 +163,39 @@ internal sealed class Scene3DRenderer : IDisposable
     {
         PolygonPrism3D prism = item.Geometry;
         Color color = item.Type == SceneObjectType.Kii ? _kiiColor : _obstacleColor;
-        IReadOnlyList<Point2D>[] rings = [prism.Footprint.Outer, .. prism.Footprint.Holes];
-        double roof = prism.BaseElevation + prism.Height;
-        var tops = rings.Select(ring => ring.Select(p => Project(p, roof)).ToArray()).ToArray();
-        DrawRoof(tops, roof, owner, Pack(color, 1.08));
-        int outline = Pack(color, .55);
-        for (int ringIndex = 0; ringIndex < rings.Length; ringIndex++)
+        // При отдалении заменяем только маленькие невысокие помехи маркером с глубиной и номером объекта.
+        if (_objectCount >= 500 && item.Type != SceneObjectType.Kii &&
+            Math.Max(prism.Size.Length, prism.Size.Width) * _projection.Scale < 3 &&
+            prism.Height * _projection.VerticalScale * _projection.UpZ * _projection.Scale < 2) return;
+
+        var polygon = prism.Footprint;
+        int count = polygon.Outer.Count;
+        Vertex[][] tops;
+        if (polygon.Holes.Count == 0 && count <= 64)
         {
-            IReadOnlyList<Point2D> ring = rings[ringIndex];
+            if (!_simpleRoofs.TryGetValue(count, out var buffer)) _simpleRoofs[count] = buffer = [new Vertex[count]];
+            tops = buffer;
+        }
+        else tops = new Vertex[1 + polygon.Holes.Count][];
+
+        double roof = prism.BaseElevation + prism.Height;
+        double minY = double.PositiveInfinity, maxY = double.NegativeInfinity;
+        for (int r = 0; r < tops.Length; r++)
+        {
+            var ring = r == 0 ? polygon.Outer : polygon.Holes[r - 1];
+            var top = tops[r] ??= new Vertex[ring.Count];
+            for (int i = 0; i < ring.Count; i++)
+            {
+                top[i] = Project(ring[i], roof);
+                minY = Math.Min(minY, top[i].Y);
+                maxY = Math.Max(maxY, top[i].Y);
+            }
+        }
+        DrawRoof(tops, roof, owner, Pack(color, 1.08), minY, maxY);
+        int outline = Pack(color, .55);
+        for (int ringIndex = 0; ringIndex < tops.Length; ringIndex++)
+        {
+            var ring = ringIndex == 0 ? polygon.Outer : polygon.Holes[ringIndex - 1];
             Vertex[] top = tops[ringIndex];
             for (int i = 0; i < ring.Count; i++)
             {
@@ -173,12 +213,11 @@ internal sealed class Scene3DRenderer : IDisposable
         }
     }
 
-    private void DrawRoof(Vertex[][] rings, double roofZ, int owner, int color)
+    private void DrawRoof(Vertex[][] rings, double roofZ, int owner, int color, double minY, double maxY)
     {
-        double minY = rings.Min(r => r.Min(v => v.Y)), maxY = rings.Max(r => r.Max(v => v.Y));
         int start = Math.Max(0, (int)Math.Ceiling(minY - .5));
         int end = Math.Min(_height - 1, (int)Math.Floor(maxY - .5));
-        var crossings = new List<double>();
+        var crossings = _crossings;
         for (int y = start; y <= end; y++)
         {
             crossings.Clear();
@@ -313,13 +352,14 @@ internal sealed class Scene3DRenderer : IDisposable
     private void DrawMarker(SceneObject item, int owner)
     {
         if (Math.Max(item.Geometry.Size.Length, item.Geometry.Size.Width) * _projection.Scale >= 5) return;
-        Point2D center = item.Geometry.Footprint.GetCenterPoint();
+        var polygon = item.Geometry.Footprint;
+        if (!_centers.TryGetValue(polygon, out var center)) _centers[polygon] = center = polygon.GetCenterPoint();
         Vertex p = Project(center, item.Geometry.BaseElevation + item.Geometry.Height);
         int cx = (int)p.X, cy = (int)p.Y;
         if (cx < 0 || cy < 0 || cx >= _width || cy >= _height) return;
         int centerIndex = cy * _width + cx;
         if (_owners[centerIndex] != owner && _depth[centerIndex] > p.Depth + .04) return;
-        double radius = 2.5 * Math.Min(_scaleX, _scaleY);
+        double radius = (_objectCount >= 500 && item.Type != SceneObjectType.Kii ? 1 : 2.5) * Math.Min(_scaleX, _scaleY);
         int color = Pack(item.Type == SceneObjectType.Kii ? _kiiColor : _obstacleColor, 1.08);
         for (int y = Math.Max(0, (int)(p.Y - radius)); y <= Math.Min(_height - 1, (int)Math.Ceiling(p.Y + radius)); y++)
         for (int x = Math.Max(0, (int)(p.X - radius)); x <= Math.Min(_width - 1, (int)Math.Ceiling(p.X + radius)); x++)
@@ -381,6 +421,8 @@ internal sealed class Scene3DRenderer : IDisposable
     public void Dispose()
     {
         _bitmap?.Dispose(); _bitmap = null; _scene = null;
+        _centers.Clear();
+        _simpleRoofs.Clear();
         _pixels = []; _displayPixels = []; _depth = []; _owners = [];
         _surface = null; _shadowSurface = null;
         _coverageLayer.Release(); _shadowLayer.Release();

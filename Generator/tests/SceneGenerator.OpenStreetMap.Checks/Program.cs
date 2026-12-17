@@ -3,6 +3,7 @@ using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using SceneGenerator.Core.Contracts;
+using SceneGenerator.Core.Geometry;
 using SceneGenerator.Core.Models;
 using SceneGenerator.OpenStreetMap;
 using SceneGenerator.Serialization;
@@ -53,6 +54,43 @@ string fixture = Json(
     Way(4, Ring(.02, .02, .021, .021)),
     Way(50, outer), relation);
 var imported = Parse(fixture);
+var named = Parse(Json(Way(8, west, new() { ["building"] = "yes", ["name"] = "Музей",
+    ["addr:street"] = "Советская улица", ["addr:housenumber"] = "12А" }))).Buildings.Single();
+Check(named is { Name: "Музей", Street: "Советская улица", HouseNumber: "12А" }, "preserve address alongside name");
+var large = Parse(Json(Enumerable.Range(1, 5001).Select(i => Way(i, west)).ToArray()),
+    options with { Length=10000, Width=10000 });
+Check(large.Buildings.Count == 5001, "10 km import no longer stops at 5000 buildings");
+Check(large.Buildings.Select(b => b.Id).SequenceEqual(Enumerable.Range(1,5001).Select(i => $"way/{i}")),
+    "parallel parsing preserves the order across batches");
+var parallelWays = Enumerable.Range(1, 2100).Select(i => Way(i, west)).ToArray();
+Throws<FormatException>(() => Parse(Json([..parallelWays, Way(1, east)])), "duplicate IDs across parallel chunks rejected");
+var withRelation = Parse(Json([..parallelWays, relation]));
+Check(withRelation.Buildings[0].Id == "relation/90" && withRelation.Buildings.All(b => b.Id is not ("way/50" or "way/51" or "way/54")),
+    "parallel workers skip consumed relation members");
+
+var grid = new FootprintGrid();
+var rng = new Random(917);
+var shapes = new List<Polygon2D>();
+void AddBox(double x, double y, double w, double h)
+{
+    var polygon = new Box3D(new Point3D(x,y,0), new Size3D(w,h,1)).Footprint;
+    shapes.Add(polygon);
+    grid.Add(polygon);
+}
+AddBox(-2000,-2000,4000,4000);
+AddBox(-50,-50,100,100);
+AddBox(50,50,5,5);
+for (int i = 0; i < 700; i++) AddBox(rng.Next(-500,500),rng.Next(-500,500),rng.Next(1,200),rng.Next(1,200));
+bool SameAsScan(double x, double y, double w, double h) =>
+    grid.Query(x,y,x+w,y+h).SequenceEqual(Enumerable.Range(0,shapes.Count).Where(i =>
+        shapes[i].MaxX >= x && shapes[i].MaxY >= y && shapes[i].MinX <= x+w && shapes[i].MinY <= y+h));
+Check(SameAsScan(50,50,0,0) && SameAsScan(-50,-50,0,0) && SameAsScan(-3000,-3000,6000,6000),
+    "grid boundaries, negative coordinates, large contours and full view");
+Check(Enumerable.Range(0,200).All(_ => SameAsScan(rng.Next(-700,700),rng.Next(-700,700),rng.Next(300),rng.Next(300))),
+    "grid candidates agree with exhaustive search without duplicates and in original order");
+Throws<ArgumentOutOfRangeException>(() => new FootprintGrid(0), "invalid grid size");
+var longArea = (options with { Length=10000, Width=1000 }).GetQueryBounds();
+Check(longArea.East is > .045 and < .047 && longArea.North is > .005 and < .006, "query dimensions are independent");
 Check(imported.Buildings.Count == 4, "Four complete buildings, relation member not duplicated");
 Check(imported.Issues.Any(i => i.Contains("way/4")), "Boundary exclusion is reported");
 Check(imported.Buildings.Single(b => b.Id == "relation/90").Footprint.Holes.Count == 1, "Joined/reversed relation members and courtyard");
@@ -258,6 +296,33 @@ try
     using var partialClient = new HttpClient(new ReplyHandler("{\"elements\":[],\"remark\":\"timeout\"}"));
     await ThrowsAsync<FormatException>(() => new OverpassDataProvider(partialClient).LoadAsync(options), "No partial response accepted or cached");
 
+    var tiled = options with { Length=20000, Width=20000 };
+    var tileHandler = new ReplyHandler(fixture);
+    using var tileClient = new HttpClient(tileHandler);
+    var tileProvider = new OverpassDataProvider(tileClient, Path.Combine(temp, "tiles"));
+    var joined = await tileProvider.LoadAsync(tiled);
+    var cached = await tileProvider.LoadAsync(tiled);
+    Check(tileHandler.Calls == 4 && cached.Json == joined.Json, "four distinct requests and subsequent tile cache hits");
+    Check(Parse(joined.Json, tiled).Buildings.Count == 5, "boundary duplicates removed while preserving relation membership");
+    var changes = new List<string>();
+    var partialHandler = new SequenceHandler((HttpStatusCode.OK, Json(Way(1, west))),
+        (HttpStatusCode.OK, "{\"elements\":[],\"remark\":\"runtime error\"}"));
+    using var broken = new HttpClient(partialHandler);
+    await ThrowsAsync<FormatException>(() => new OverpassDataProvider(broken).LoadAsync(tiled), "never import a partial set of tiles");
+    var fallback = new SequenceHandler((HttpStatusCode.GatewayTimeout, ""),
+        (HttpStatusCode.OK, Json(Way(1,west))), (HttpStatusCode.OK, Json(Way(1,west), Way(2,east))));
+    using var fallbackClient = new HttpClient(fallback);
+    var retry = await new OsmImportService(new OverpassDataProvider(fallbackClient)).LoadAsync(
+        options with { Length=10000, Width=10000 }, default, new Messages(changes));
+    Check(fallback.Calls == 3 && retry.Buildings.Select(b => b.Id).SequenceEqual(new[]{"way/1","way/2"}),
+        "one split on gateway timeout without duplicate buildings");
+    Check(changes.Any(s => s.Contains("2 из 2")) && changes.Last().Contains("контуров"), "progress includes final tile and parsing");
+    var limited = new SequenceHandler((HttpStatusCode.TooManyRequests, ""));
+    using var limitedClient = new HttpClient(limited);
+    await ThrowsAsync<HttpRequestException>(() => new OverpassDataProvider(limitedClient).LoadAsync(tiled),
+        "large requests stop immediately on rate limit");
+    Check(limited.Calls == 1, "no rate-limit retries");
+
     if (args.Contains("--write-example"))
     {
         string output = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../../docs/examples/territory-demo.osm-project.json"));
@@ -322,5 +387,21 @@ sealed class ReplyHandler(string json, HttpStatusCode status = HttpStatusCode.OK
         HadAgent = request.Headers.UserAgent.ToString().Contains("SceneGeneratorKii");
         Query = await request.Content!.ReadAsStringAsync(token);
         return new(status) { Content = new StringContent(json) };
+    }
+}
+
+
+sealed class Messages(List<string> messages) : IProgress<string>
+{
+    public void Report(string value) => messages.Add(value);
+}
+
+sealed class SequenceHandler(params (HttpStatusCode Status, string Json)[] responses) : HttpMessageHandler
+{
+    public int Calls { get; private set; }
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        var reply = responses[Calls++];
+        return Task.FromResult(new HttpResponseMessage(reply.Status) { Content = new StringContent(reply.Json) });
     }
 }
