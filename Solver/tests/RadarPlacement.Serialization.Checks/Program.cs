@@ -14,6 +14,7 @@ var checks = new (string Name, Action Run)[]
     ("Система координат, плоская земля и область наблюдения", SceneContractChecks.CheckConventions),
     ("Правила установки: ссылка на КИИ, поверхность, разрешённые позиции", SceneContractChecks.CheckPlacementRules),
     ("Геометрия: диагонали, поворот, отверстия и повторные вершины", InvalidSceneChecks.CheckInvalidGeometry),
+    ("Дворы в КИИ и помехах: чтение, расчёт 2D и 3D, экспорт", CourtyardChecks.CalculateAndExport),
     ("Объекты: границы, пересечения, идентификаторы и порядок", InvalidSceneChecks.CheckInvalidObjects),
     ("Высоты 2D и неограниченные числа не принимаются молча", InvalidSceneChecks.CheckNumbers),
     ("Повреждённый JSON, повторные ключи и строгий синтаксис", InvalidSceneChecks.CheckSyntax),

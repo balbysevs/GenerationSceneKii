@@ -17,7 +17,6 @@ public sealed class Scene3D
     /// <summary>Крыши КИИ в порядке входной сцены.</summary>
     public IReadOnlyList<Building3D> Roofs { get; }
     internal BuildingIndex Index { get; }
-    private readonly Building3D[] _buildings;
     /// <summary>Непрозрачные здания.</summary>
     public IReadOnlyList<Building3D> Obstacles { get; }
 
@@ -39,9 +38,7 @@ public sealed class Scene3D
             ArgumentNullException.ThrowIfNull(building);
             ValidateBuildingElevation(building, groundElevation, upperElevation);
         }
-        Index = new Scene2D(bounds, criticalInfrastructure.Footprint, copy.Select(o => o.Footprint),
-            roofs.Skip(1).Select(o => o.Footprint)).Index;
-        _buildings = all;
+        Index = new(bounds, all.Select(building => building.Footprint).ToArray(), roofs.Length, all);
         Bounds = bounds;
         Roofs = Array.AsReadOnly(roofs);
         Obstacles = Array.AsReadOnly(copy);
@@ -55,7 +52,6 @@ public sealed class Scene3D
         GroundElevation = source.GroundElevation;
         Roofs = source.Roofs;
         Index = source.Index;
-        _buildings = source._buildings;
         Obstacles = source.Obstacles;
     }
 
@@ -76,7 +72,7 @@ public sealed class Scene3D
     public bool IsObservable(Point3D point)
     {
         if (!Bounds.Contains(point.Horizontal) || point.Z < GroundElevation || point.Z > UpperElevation ||
-            Index.Contains(point.Horizontal, point.Z, _buildings)) return false;
+            Index.Contains(point.Horizontal, point.Z)) return false;
         return true;
     }
 }

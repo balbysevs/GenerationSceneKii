@@ -23,13 +23,7 @@ public sealed class Scene2D
         ArgumentNullException.ThrowIfNull(criticalInfrastructure);
         var roofs = (additionalRoofs ?? Array.Empty<Footprint2D>()).Prepend(criticalInfrastructure).ToArray();
         var copy = (obstacles ?? Array.Empty<Footprint2D>()).ToArray();
-        var all = roofs.Concat(copy).ToArray();
-        for (int i = 0; i < all.Length; i++)
-        {
-            if (all[i] is null || !bounds.Contains(all[i]))
-                throw new ArgumentException($"Здание {i} отсутствует или выходит за границы сцены.");
-        }
-        Index = new(all, roofs.Length);
+        Index = new(bounds, roofs.Concat(copy).ToArray(), roofs.Length);
         Bounds = bounds;
         Roofs = Array.AsReadOnly(roofs);
         Obstacles = Array.AsReadOnly(copy);

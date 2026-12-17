@@ -1,21 +1,26 @@
 namespace RadarPlacement.Core.Geometry;
 
 // Неизменяемое дерево габаритов. В листьях сохраняем исходный индекс здания:
-// сначала крыши, затем помехи. Высоту и точный контур проверяем после отсечения.
+// сначала крыши, затем помехи.
 internal sealed class BuildingIndex
 {
     private readonly Footprint2D[] _shapes;
+    private readonly Building3D[]? _buildings;
     private readonly int[] _order;
     private readonly int _roofCount;
     private readonly Node _root;
 
     private sealed record Node(double Left, double Bottom, double Right, double Top,
-        int Start, int End, Node? A = null, Node? B = null);
+        double MinZ, double MaxZ, int Start, int End, Node? A = null, Node? B = null);
 
-    internal BuildingIndex(Footprint2D[] shapes, int roofCount)
+    internal BuildingIndex(Rectangle2D bounds, Footprint2D[] shapes, int roofCount, Building3D[]? buildings = null)
     {
         _shapes = shapes;
+        _buildings = buildings;
         _roofCount = roofCount;
+        for (int i = 0; i < shapes.Length; i++)
+            if (shapes[i] is null || !bounds.Contains(shapes[i]))
+                throw new ArgumentException($"Здание {i} отсутствует или выходит за границы сцены.");
         _order = Enumerable.Range(0, shapes.Length).ToArray();
         _root = Build(0, shapes.Length);
         for (int i = 1; i < shapes.Length; i++)
@@ -33,12 +38,30 @@ internal sealed class BuildingIndex
             x = Math.Min(x, p.MinX); y = Math.Min(y, p.MinY);
             r = Math.Max(r, p.MaxX); t = Math.Max(t, p.MaxY);
         }
-        if (end - start <= 8) return new(x, y, r, t, start, end);
+        if (end - start <= 8)
+        {
+            double minZ = 0, maxZ = 0;
+            if (_buildings is not null)
+            {
+                var building = _buildings[_order[start]];
+                minZ = building.BaseElevation;
+                maxZ = building.RoofElevation;
+                for (int i = start + 1; i < end; i++)
+                {
+                    building = _buildings[_order[i]];
+                    minZ = Math.Min(minZ, building.BaseElevation);
+                    maxZ = Math.Max(maxZ, building.RoofElevation);
+                }
+            }
+            return new(x, y, r, t, minZ, maxZ, start, end);
+        }
         bool horizontal = r - x >= t - y;
         Array.Sort(_order, start, end - start, Comparer<int>.Create((a, b) => horizontal
             ? _shapes[a].MinX.CompareTo(_shapes[b].MinX) : _shapes[a].MinY.CompareTo(_shapes[b].MinY)));
         int middle = (start + end) / 2;
-        return new(x, y, r, t, start, end, Build(start, middle), Build(middle, end));
+        var a = Build(start, middle);
+        var b = Build(middle, end);
+        return new(x, y, r, t, Math.Min(a.MinZ, b.MinZ), Math.Max(a.MaxZ, b.MaxZ), start, end, a, b);
     }
 
     private bool Overlaps(Node n, int index)
@@ -51,35 +74,37 @@ internal sealed class BuildingIndex
         return false;
     }
 
-    internal bool Contains(Point2D point, double z = 0, Building3D[]? buildings = null) => Contains(_root, point, z, buildings);
+    internal bool Contains(Point2D point, double z = 0) => Contains(_root, point, z);
 
-    private bool Contains(Node n, Point2D point, double z, Building3D[]? buildings)
+    private bool Contains(Node n, Point2D point, double z)
     {
-        if (point.X < n.Left || point.X > n.Right || point.Y < n.Bottom || point.Y > n.Top) return false;
-        if (n.A != null) return Contains(n.A, point, z, buildings) || Contains(n.B!, point, z, buildings);
+        if (z < n.MinZ || z > n.MaxZ || point.X < n.Left || point.X > n.Right || point.Y < n.Bottom || point.Y > n.Top)
+            return false;
+        if (n.A != null) return Contains(n.A, point, z) || Contains(n.B!, point, z);
         for (int i = n.Start; i < n.End; i++)
         {
             int id = _order[i];
-            if ((buildings == null || z >= buildings[id].BaseElevation && z <= buildings[id].RoofElevation) && _shapes[id].Contains(point)) return true;
+            if ((_buildings is null || z >= _buildings[id].BaseElevation && z <= _buildings[id].RoofElevation) &&
+                _shapes[id].Contains(point)) return true;
         }
         return false;
     }
 
-    internal bool Blocks(Point3D a, Point3D b, IReadOnlyList<Building3D>? obstacles = null) =>
-        Blocks(_root, a, b, obstacles);
+    internal bool Blocks(Point3D a, Point3D b) => Blocks(_root, a, b);
 
-    private bool Blocks(Node n, Point3D a, Point3D b, IReadOnlyList<Building3D>? obstacles)
+    private bool Blocks(Node n, Point3D a, Point3D b)
     {
         double enter = 0, exit = 1;
-        if (!Visibility2D.ClipAxis(a.X, b.X - a.X, n.Left, n.Right, ref enter, ref exit) ||
-            !Visibility2D.ClipAxis(a.Y, b.Y - a.Y, n.Bottom, n.Top, ref enter, ref exit)) return false;
-        if (n.A != null) return Blocks(n.A, a, b, obstacles) || Blocks(n.B!, a, b, obstacles);
+        if (!Visibility2D.ClipAxis(a.Z, b.Z - a.Z, n.MinZ, n.MaxZ, ref enter, ref exit) ||
+            !Visibility2D.ClipAxis(a.X, b.X - a.X, n.Left, n.Right, ref enter, ref exit) ||
+            !Visibility2D.ClipAxis(a.Y, b.Y - a.Y, n.Bottom, n.Top, ref enter, ref exit) || exit <= 0) return false;
+        if (n.A != null) return Blocks(n.A, a, b) || Blocks(n.B!, a, b);
         for (int i = n.Start; i < n.End; i++)
         {
             int id = _order[i];
             if (id < _roofCount) continue;
-            if (obstacles == null ? Visibility2D.BlocksSegment(_shapes[id], a.Horizontal, b.Horizontal)
-                : Visibility3D.BlocksSegment(obstacles[id - _roofCount], a, b)) return true;
+            if (_buildings is null ? Visibility2D.BlocksSegment(_shapes[id], a.Horizontal, b.Horizontal)
+                : Visibility3D.BlocksSegment(_buildings[id], a, b)) return true;
         }
         return false;
     }

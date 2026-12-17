@@ -2,7 +2,7 @@ using RadarPlacement.Core.Models;
 
 namespace RadarPlacement.Core.Geometry;
 
-/// <summary>Сферический обзор и пересечение луча с непрозрачными прямоугольными зданиями.</summary>
+/// <summary>Сферический обзор и пересечение луча с непрозрачными зданиями.</summary>
 public static class Visibility3D
 {
     /// <summary>Проверяет свободную цель, радиус и прямую видимость с учётом высот помех.</summary>
@@ -17,7 +17,7 @@ public static class Visibility3D
     internal static bool IsVisibleUnchecked(Scene3D scene, Point3D radar, Point3D target, double radius)
     {
         if (radar.DistanceTo(target) > radius) return false;
-        return !scene.Index.Blocks(radar, target, scene.Obstacles);
+        return !scene.Index.Blocks(radar, target);
     }
 
     /// <summary>Пересекает интервал отрезка с тремя полосами здания. Касание после начала закрывает луч.</summary>

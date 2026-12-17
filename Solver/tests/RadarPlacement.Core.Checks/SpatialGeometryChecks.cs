@@ -67,6 +67,14 @@ internal static class SpatialGeometryChecks
         var scene = new Scene3D(R(0, 0, 8, 8), new(R(1, 1, 2, 2), 0, 2), buildings);
         buildings.Clear();
         Require(scene.Obstacles.Count == 1, "Изменение списка повредило сцену.");
+
+        var raisedObstacle = new Building3D(R(4, 1, 5, 3), 2, 2);
+        var nearby = new Scene3D(R(0, 0, 8, 8), new(R(1, 1, 2, 2), 1, 2), new[] { raisedObstacle }, upperElevation: 5);
+        Require(nearby.IsObservable(new(4.5, 2, 1)) && !nearby.IsObservable(new(4.5, 2, 2)),
+            "Воздух под приподнятой помехой свободен, её нижняя грань исключается.");
+        Require(Visibility3D.CanObserve(nearby, new(3, 2, 1), new(6, 2, 1), 10) &&
+            !Visibility3D.CanObserve(nearby, new(3, 2, 2), new(6, 2, 2), 10),
+            "Луч проходит под зданием, касание нижней грани закрывает видимость.");
     }
 
     /// <summary>Проверяет нулевую и максимальную вышки, центр крыши и фактические шаги высот.</summary>
