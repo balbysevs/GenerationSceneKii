@@ -763,6 +763,8 @@ public class SceneView : Control
         FlowDirection.LeftToRight, Typeface.Default, 11, TextBrush);
     private void DrawText(DrawingContext context, string value, Point position) => context.DrawText(Text(value), position);
 
+    private bool IsPlain3DView => Is3DActive && Placement is null && SpatialPlacement is null;
+
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
@@ -783,7 +785,7 @@ public class SceneView : Control
             e.Handled = true;
         }
         else UpdateHover(position);
-        UpdateCoordinates(position);
+        if (!IsPlain3DView || (!_isRotating && !_isPanning)) UpdateCoordinates(position);
     }
 
     protected override void OnPointerExited(PointerEventArgs e)
@@ -808,6 +810,7 @@ public class SceneView : Control
         _dragPointer = e.Pointer;
         e.Pointer.Capture(this);
         Cursor = new Cursor(_isRotating ? StandardCursorType.Hand : StandardCursorType.SizeAll);
+        if (IsPlain3DView) SetAndRaise(CoordinatesProperty, ref _coordinates, "");
         ClearHover();
         e.Handled = true;
     }
@@ -821,7 +824,9 @@ public class SceneView : Control
         _dragPointer = null;
         e.Pointer.Capture(null);
         Cursor = null;
-        UpdateHover(e.GetPosition(this));
+        Point position = e.GetPosition(this);
+        UpdateHover(position);
+        if (IsPlain3DView) UpdateCoordinates(position);
         e.Handled = true;
     }
 
