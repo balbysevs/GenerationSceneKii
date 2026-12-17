@@ -43,14 +43,17 @@ internal sealed class FootprintLayer : IDisposable
             if (_bitmap is null || _bitmap.PixelSize != pixels || _key.Dpi != dpi)
             {
                 _bitmap?.Dispose();
-                _bitmap = new RenderTargetBitmap(pixels, new Vector(96 * dpi, 96 * dpi));
+                _bitmap = new RenderTargetBitmap(pixels, new Vector(96, 96));
             }
+            // Координаты буфера — физические пиксели. Учитываем масштаб экрана ровно
+            // один раз, включая округление размера до целого пикселя по каждой оси.
+            var toPixels = Matrix.CreateScale(pixels.Width / size.Width, pixels.Height / size.Height);
             using (var buffer = _bitmap.CreateDrawingContext(true))
-            using (buffer.PushTransform(transform)) drawBuildings(buffer);
+            using (buffer.PushTransform(transform * toPixels)) drawBuildings(buffer);
             _key = key;
             _dirty = false;
         }
-        context.DrawImage(_bitmap, new Rect(_bitmap.Size));
+        context.DrawImage(_bitmap, new Rect(_bitmap.Size), new Rect(size));
     }
 
     public void DrawPolygon(DrawingContext context, Polygon2D polygon, IBrush fill, Pen? outline, double scale,
