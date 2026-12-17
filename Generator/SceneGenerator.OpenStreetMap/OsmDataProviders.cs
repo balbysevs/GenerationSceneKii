@@ -31,6 +31,8 @@ public sealed class OverpassDataProvider : IOsmDataProvider
 {
     public static Uri DefaultEndpoint { get; } = new("https://maps.mail.ru/osm/tools/overpass/api/interpreter");
     public const int MaximumBytes = 32 * 1024 * 1024;
+    private const double TileSide = 5000;
+    private const double FallbackTileSide = TileSide / 2;
     private readonly HttpClient _client;
     private readonly Uri _endpoint;
     private readonly string? _cacheFolder;
@@ -64,20 +66,7 @@ public sealed class OverpassDataProvider : IOsmDataProvider
         IProgress<string>? progress)
     {
         options.Validate();
-        var area = options.GetQueryBounds();
-        int columns = (int)Math.Ceiling(options.Length / 10000);
-        int rows = (int)Math.Ceiling(options.Width / 10000);
-        if (rows * columns == 1)
-        {
-            progress?.Report("Получение зданий OSM…");
-            try { return await LoadPartAsync(area, cancellationToken).ConfigureAwait(false); }
-            catch (SplitRequestException) when (Math.Max(options.Length, options.Width) >= 4000)
-            {
-                // Только одно дробление. При ограничении частоты или отмене повторов нет.
-                if (options.Length >= options.Width) columns = 2;
-                else rows = 2;
-            }
-        }
+        var parts = Divide(options.GetQueryBounds(), options.Length, options.Width, TileSide, maySplit: true).ToList();
 
         // Последовательная загрузка не создаёт всплеска запросов к публичному серверу.
         using var buffer = new MemoryStream();
@@ -89,13 +78,31 @@ public sealed class OverpassDataProvider : IOsmDataProvider
         writer.WriteStartArray("elements");
         var ids = new HashSet<(string Type, long Id)>();
         DateTimeOffset oldest = DateTimeOffset.MaxValue;
-        for (int row = 0; row < rows; row++)
-        for (int col = 0; col < columns; col++)
+        int index = 0;
+        while (index < parts.Count)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            progress?.Report($"Загрузка участка OSM {row * columns + col + 1} из {rows * columns}…");
-            var part = new GeographicBounds(Lat(row), Lon(col), Lat(row + 1), Lon(col + 1));
-            var data = await LoadPartAsync(part, cancellationToken).ConfigureAwait(false);
+            progress?.Report(parts.Count == 1
+                ? "Получение зданий OSM…"
+                : $"Загрузка участка OSM {index + 1} из {parts.Count}…");
+            var part = parts[index];
+            OsmData data;
+            try
+            {
+                data = await LoadPartAsync(part.Bounds, cancellationToken).ConfigureAwait(false);
+            }
+            catch (SplitRequestException) when (part.MaySplit &&
+                Math.Max(part.Length, part.Width) > FallbackTileSide)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                // Заменяем только проблемную часть. Каждая дочерняя часть загружается один раз.
+                parts.RemoveAt(index);
+                parts.InsertRange(index, Divide(part.Bounds, part.Length, part.Width, FallbackTileSide, maySplit: false));
+                continue;
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            if (parts.Count == 1) return data; // Для небольшой области сохраняем исходный ответ и метаданные.
             if (data.LoadedAt < oldest) oldest = data.LoadedAt;
             using var doc = JsonDocument.Parse(data.Json);
             var partIds = new HashSet<(string Type, long Id)>();
@@ -115,15 +122,32 @@ public sealed class OverpassDataProvider : IOsmDataProvider
                 if (writer.BytesCommitted + writer.BytesPending > MaximumBytes - 2)
                     throw new IOException("Суммарный ответ превышает 32 МиБ. Уменьшите область.");
             }
+            index++;
         }
+        cancellationToken.ThrowIfCancellationRequested();
         writer.WriteEndArray();
         writer.WriteEndObject();
         writer.Flush();
         return new(Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length),
-            $"{_endpoint} ({rows * columns} ч.)", oldest);
+            $"{_endpoint} ({parts.Count} ч.)", oldest);
+    }
 
-        double Lat(int i) => area.South + (area.North - area.South) * i / rows;
-        double Lon(int i) => area.West + (area.East - area.West) * i / columns;
+    private readonly record struct QueryPart(GeographicBounds Bounds, double Length, double Width, bool MaySplit);
+
+    private static IEnumerable<QueryPart> Divide(GeographicBounds area, double length, double width, double side, bool maySplit)
+    {
+        int columns = (int)Math.Ceiling(length / side);
+        int rows = (int)Math.Ceiling(width / side);
+        for (int row = 0; row < rows; row++)
+        for (int col = 0; col < columns; col++)
+            yield return new QueryPart(new GeographicBounds(
+                Edge(area.South, area.North, row, rows), Edge(area.West, area.East, col, columns),
+                Edge(area.South, area.North, row + 1, rows), Edge(area.West, area.East, col + 1, columns)),
+                length / columns, width / rows, maySplit);
+
+        // Исходный внешний запас входит в общую область; соседние части делят одну и ту же границу.
+        static double Edge(double first, double last, int index, int count) =>
+            index == 0 ? first : index == count ? last : first + (last - first) * index / count;
     }
 
     private sealed class SplitRequestException(string message) : IOException(message);
@@ -158,8 +182,10 @@ public sealed class OverpassDataProvider : IOsmDataProvider
             using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
             if (response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.NotAcceptable)
                 throw new HttpRequestException("Overpass временно ограничил запросы. Повторите позднее или откройте сохранённый ответ.");
-            if (response.StatusCode == HttpStatusCode.GatewayTimeout)
+            if (response.StatusCode is HttpStatusCode.GatewayTimeout or HttpStatusCode.RequestTimeout)
                 throw new SplitRequestException("Сервер Overpass не успел подготовить ответ. Уменьшите область.");
+            if (response.StatusCode == HttpStatusCode.RequestEntityTooLarge)
+                throw new SplitRequestException("Overpass отклонил запрос из-за размера. Уменьшите область.");
             if (response.StatusCode == HttpStatusCode.ServiceUnavailable)
                 throw new HttpRequestException("Сервер Overpass временно недоступен или перегружен. Повторите позднее, выберите другой сервер или откройте сохранённый JSON.");
             response.EnsureSuccessStatusCode();
@@ -184,7 +210,7 @@ public sealed class OverpassDataProvider : IOsmDataProvider
                     string temporary = cachePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
                     try
                     {
-                        await File.WriteAllTextAsync(temporary, json, timeout.Token);
+                        await File.WriteAllTextAsync(temporary, json, cancellationToken);
                         File.Move(temporary, cachePath, true);
                     }
                     finally { if (File.Exists(temporary)) File.Delete(temporary); }
@@ -227,8 +253,9 @@ public sealed class OverpassDataProvider : IOsmDataProvider
         using var doc = JsonDocument.Parse(json);
         if (allowSplit && doc.RootElement.ValueKind == JsonValueKind.Object &&
             doc.RootElement.TryGetProperty("remark", out var remark) && remark.ValueKind == JsonValueKind.String &&
-            remark.GetString()!.Contains("timed out", StringComparison.OrdinalIgnoreCase))
-            throw new SplitRequestException("Overpass не успел подготовить карту. Уменьшите область.");
+            (remark.GetString()!.Contains("timed out", StringComparison.OrdinalIgnoreCase) ||
+             remark.GetString()!.Contains("out of memory", StringComparison.OrdinalIgnoreCase)))
+            throw new SplitRequestException("Overpass не успел подготовить карту или превысил лимит памяти. Уменьшите область.");
         if (doc.RootElement.ValueKind != JsonValueKind.Object || doc.RootElement.TryGetProperty("remark", out _) ||
             !doc.RootElement.TryGetProperty("elements", out var elements) || elements.ValueKind != JsonValueKind.Array)
             throw new FormatException("Сервер вернул ошибку или неполный ответ Overpass.");

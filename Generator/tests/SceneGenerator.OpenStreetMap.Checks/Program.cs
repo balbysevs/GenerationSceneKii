@@ -27,6 +27,7 @@ object[] Ring(double south, double west, double north, double east) =>
 object Way(long id, object[] geometry, Dictionary<string,string>? tags = null) =>
     new { type = "way", id, geometry, tags = tags ?? new() { ["building"] = "yes", ["height"] = "18" } };
 string Json(params object[] elements) => JsonSerializer.Serialize(new { version = 0.6, elements });
+checks += await OverpassTilingChecks.RunAsync();
 var options = new OsmImportOptions { Latitude = 0, Longitude = 0, Length = 1000, Width = 1000 };
 var parser = new OsmBuildingParser();
 OsmImportDocument Parse(string text, OsmImportOptions? settings = null) =>
@@ -302,7 +303,7 @@ try
     var tileProvider = new OverpassDataProvider(tileClient, Path.Combine(temp, "tiles"));
     var joined = await tileProvider.LoadAsync(tiled);
     var cached = await tileProvider.LoadAsync(tiled);
-    Check(tileHandler.Calls == 4 && cached.Json == joined.Json, "four distinct requests and subsequent tile cache hits");
+    Check(tileHandler.Calls == 16 && cached.Json == joined.Json, "sixteen distinct requests and subsequent tile cache hits");
     Check(Parse(joined.Json, tiled).Buildings.Count == 5, "boundary duplicates removed while preserving relation membership");
     var changes = new List<string>();
     var partialHandler = new SequenceHandler((HttpStatusCode.OK, Json(Way(1, west))),
@@ -313,7 +314,7 @@ try
         (HttpStatusCode.OK, Json(Way(1,west))), (HttpStatusCode.OK, Json(Way(1,west), Way(2,east))));
     using var fallbackClient = new HttpClient(fallback);
     var retry = await new OsmImportService(new OverpassDataProvider(fallbackClient)).LoadAsync(
-        options with { Length=10000, Width=10000 }, default, new Messages(changes));
+        options with { Length=5000, Width=1000 }, default, new Messages(changes));
     Check(fallback.Calls == 3 && retry.Buildings.Select(b => b.Id).SequenceEqual(new[]{"way/1","way/2"}),
         "one split on gateway timeout without duplicate buildings");
     Check(changes.Any(s => s.Contains("2 из 2")) && changes.Last().Contains("контуров"), "progress includes final tile and parsing");
