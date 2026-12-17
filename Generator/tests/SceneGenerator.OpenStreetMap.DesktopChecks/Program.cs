@@ -49,7 +49,7 @@ builder.AfterSetup(_=>{
  desktop.Startup+=(_,_)=>Dispatcher.UIThread.Post(async()=>{
   try
   {
-   if (args.Length == 3 && args[0] == "--check-session")
+   if (args.Length == 3 && args[0] is "--check-session" or "--check-session-single")
    {
     foreach (string file in new[] { "project.zip", "preferences.json" })
         File.Copy(Path.Combine(args[1], file), Path.Combine(temp, file));
@@ -58,6 +58,8 @@ builder.AfterSetup(_=>{
     window.Width=1440;window.Height=795;window.Show();
     await model.StartSessionAsync(temp);
     window.GetVisualDescendants().OfType<TabControl>().Single().SelectedIndex=1;
+    bool singleRadar = args[0] == "--check-session-single";
+    if (singleRadar) model.RadarPlacement.RadarCount = 1;
     await model.RadarPlacement.CalculateCommand.ExecuteAsync(null);
     var result = model.RadarPlacement.SpatialPlacement?.Result ?? throw new Exception(model.RadarPlacement.Error);
     var viewport=window.FindControl<SceneView>("SceneViewport")!;
@@ -69,7 +71,7 @@ builder.AfterSetup(_=>{
     viewport.InvalidateVisual();
     await Capture(window,args[2]+".png");
     var zones=(SceneGenerator.Desktop.Controls.Rendering.SpatialBlindZones)Field(viewport,"_blindZones");
-    Check(zones.IsBlind(new(5000,5000,0)) && !zones.IsBlind(new(4471.6,3795.7,0)) && !zones.IsBlind(new(5000,0,0)), "corner, visible and out-of-range points");
+    if (!singleRadar) Check(zones.IsBlind(new(5000,5000,0)) && !zones.IsBlind(new(4471.6,3795.7,0)) && !zones.IsBlind(new(5000,0,0)), "corner, visible and out-of-range points");
     Console.WriteLine($"{model.SelectedScene!.Id} {zones.DescribePoint(new(5000,5000,0))} {zones.DescribePoint(new(4471.6,3795.7,0))}");
     var renderer = Field(viewport,"_renderer3D");
     var layer = Field(renderer,"_shadowLayer");
@@ -90,8 +92,8 @@ builder.AfterSetup(_=>{
         if(!result.Scene.IsObservable(target)||reach==0||result.Radars.Any(r=>Visibility3D.CanObserve(result.Scene,r.Position,target,r.Radius))) bad++;
     }
     Console.WriteLine($"Actual shadow pixels {pixels}, bad {bad}, single {single}, corner {corner}");
-    Check(single>0 && corner>0 && bad==0,"volume pixels");
-    viewport.ShowRadioShadows=false;viewport.ShowCoverageVolume=false;viewport.ShadowHeight=24;viewport.ShowShadowSlice=true;
+    Check(pixels>0 && single>0 && (singleRadar || corner>0) && bad==0,"volume pixels");
+    viewport.ShowRadioShadows=false;viewport.ShowCoverageVolume=false;viewport.ShadowHeight=singleRadar ? 450 : 24;viewport.ShowShadowSlice=true;
     await Capture(window,args[2]+"-slice.png");
     var sliceProjection = (SceneGenerator.Desktop.Controls.Rendering.SceneProjection3D)Field(renderer,"_projection");
     double sliceHeight = (double)Field(renderer,"_sliceElevation");
@@ -104,25 +106,39 @@ builder.AfterSetup(_=>{
     width = (int)Field(renderer,"_width");
     sx = (double)Field(renderer,"_scaleX");
     sy = (double)Field(renderer,"_scaleY");
-    int changed = 0, hiddenByOne = 0, invalidSlice = 0;
-    for (int i = 0; i < slicePixels.Length; i++)
+    int changed = 0, hiddenByOne = 0, unexpectedSlice = 0, missingSlice = 0, expectedSlice = 0;
+    for (int y = 0; y < slicePixels.Length / width; y++)
     {
-        if (slicePixels[i] == originalPixels[i]) continue;
-        changed++;
-        var screen = new Point(sliceProjection.Plot.X + (i % width + .5) / sx,
-            sliceProjection.Plot.Y + (i / width + .5) / sy);
-        var planeDepth = sliceProjection.DepthOnHorizontalPlane(screen.Y, sliceHeight);
-        var p = sliceProjection.Unproject(screen, planeDepth);
-        var target = new Point3D(p.X, p.Y, sliceHeight);
-        int reach = result.Radars.Count(r => target.DistanceTo(r.Position) <= r.Radius);
-        if (reach == 1) hiddenByOne++;
-        if (planeDepth < opaqueDepth[i] || !result.Scene.IsObservable(target) || reach == 0 ||
-            result.Radars.Any(r => Visibility3D.CanObserve(result.Scene, r.Position, target, r.Radius)))
-            invalidSlice++;
+        double screenY = sliceProjection.Plot.Y + (y + .5) / sy;
+        var planeDepth = sliceProjection.DepthOnHorizontalPlane(screenY, sliceHeight);
+        for (int x = 0; x < width; x++)
+        {
+            int i = y * width + x;
+            bool painted = slicePixels[i] != originalPixels[i];
+            if (painted) changed++;
+            if (planeDepth < opaqueDepth[i])
+            {
+                if (painted) unexpectedSlice++;
+                continue;
+            }
+
+            var screen = new Point(sliceProjection.Plot.X + (x + .5) / sx, screenY);
+            var p = sliceProjection.Unproject(screen, planeDepth);
+            var target = new Point3D(p.X, p.Y, sliceHeight);
+            int reach = result.Radars.Count(r => target.DistanceTo(r.Position) <= r.Radius);
+            bool expected = reach > 0 && result.Scene.IsObservable(target) &&
+                !result.Radars.Any(r => Visibility3D.CanObserve(result.Scene, r.Position, target, r.Radius));
+            if (expected) expectedSlice++;
+            if (expected && !painted) missingSlice++;
+            if (!expected && painted) unexpectedSlice++;
+            if (painted && reach == 1) hiddenByOne++;
+        }
     }
-    Console.WriteLine($"Actual slice pixels {changed}, bad {invalidSlice}, single {hiddenByOne}");
-    Check(changed > 0 && hiddenByOne > 0 && invalidSlice == 0, "slice pixels");
+    Console.WriteLine($"Actual slice pixels {changed}, expected {expectedSlice}, extra {unexpectedSlice}, missing {missingSlice}, single {hiddenByOne}");
+    Check(changed > 0 && hiddenByOne > 0 && unexpectedSlice == 0 && missingSlice == 0, "slice pixels");
    }
+   else if (args.Contains("--inspect-thin-shadow"))
+    OverlayPresentationChecks.InspectThinShadow(Check);
    else if (args.Contains("--overlay-ui-only"))
     await OverlayPresentationChecks.RunAsync((MainWindow)desktop.MainWindow!, Check, artifacts);
    else
@@ -498,7 +514,7 @@ async Task Run(IClassicDesktopStyleApplicationLifetime desktop)
  Check(viewer.SpatialPlacement is { } spatial && ReferenceEquals(spatial.Scene, viewer.Scene) && spatial.Result.Coverage.CoveredVolume > 0,
      "viewport binds the matching 3D volume and towers");
  Check(viewer.HasShadowSlice && viewer.ShowRadioShadows, "a 3D result enables the radio shadow slice");
- CheckRadioShadows();
+ OverlayPresentationChecks.CheckRisingShadow(Check);
  bool hasBlindZones = new SceneGenerator.Desktop.Controls.Rendering.SpatialBlindZones(viewer.SpatialPlacement!.Result).Surface is not null;
  await Wait(() => viewer.HasVolumetricShadows == hasBlindZones, "the viewport displays the common blind zones of the solved scene");
  await Capture(main, "main-with-spatial-placement.png");
@@ -547,25 +563,6 @@ async Task Run(IClassicDesktopStyleApplicationLifetime desktop)
  vm.SelectedScene = selectedScene;
  await Wait(() => viewer.HasVolumetricShadows == hasBlindZones, "returning to the solved scene restores its shadow geometry");
  await Capture(main, "slice.png");
-}
-void CheckRadioShadows()
-{
- var scene = new Scene3D(new(0, 0, 20, 20),
-     new Building3D(new(1, 3, 4, 11), 0, 2), [new Building3D(new(6, 9, 8, 11), 0, 6)], upperElevation: 20);
- var first = new PlacedRadar3D(new(1, 10, 5), 15, 3, 40_000);
- var second = new PlacedRadar3D(new(2, 3, 5), 15, 3, 40_000);
- var factory = typeof(SceneView).Assembly.GetType("SceneGenerator.Desktop.Controls.Rendering.SpatialRadioShadows")!
-     .GetMethod("Create", BindingFlags.Public | BindingFlags.Static)!;
- Geometry? Slice(double height, params PlacedRadar3D[] radars) => (Geometry?)factory.Invoke(null, [scene, radars, height]);
- var hidden = new Point(12, 10);
- var ground = Slice(0, first);
- Check(ground is not null && ground.FillContains(hidden), "wall casts a continuous shadow beyond its footprint");
- Check(!ground!.FillContains(new Point(18, 10)) && !ground.FillContains(new Point(7, 10)),
-     "shadow is clipped to radar range and skips the building interior");
- Check(Slice(8, first)?.FillContains(hidden) != true, "a ray above the wall is visible on the raised slice");
- Check(Slice(4.9, first)?.FillContains(hidden) == true && Slice(5.5, first)?.FillContains(hidden) != true,
-     "the top falls 1 metre for each 5 metres beyond the rear edge");
- Check(Slice(0, first, second)?.FillContains(hidden) != true, "a second radar removes a shadow if it sees the same point");
 }
 async Task Capture(Window window,string name)
 {

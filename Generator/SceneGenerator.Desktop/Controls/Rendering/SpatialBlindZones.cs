@@ -91,6 +91,7 @@ internal sealed class SpatialBlindZones
         int inRange = radars.Count(radar => point.DistanceTo(radar.Position) <= radar.Radius);
         if (inRange == 0) return "Вне дальности всех радаров";
         int visible = radars.Count(radar => Visibility3D.CanObserve(_result.Scene, radar.Position, point, radar.Radius));
+        if (radars.Count == 1) return visible == 0 ? "Радиотень" : "Точку видит радар";
         if (visible == 0) return inRange == radars.Count ? "Общая тень" :
             $"Общая тень · в радиусе {inRange} из {radars.Count} радаров";
         return visible == 1 ? $"Точку видит 1 из {radars.Count} радаров" : $"Точку видят {visible} из {radars.Count} радаров";
@@ -116,7 +117,7 @@ internal sealed class SpatialBlindZones
 
     private SpatialCoverageSurface? CreateSurface()
     {
-        if (_result.Scene.Obstacles.Count == 0 || _result.Radars.Count == 0) return null;
+        if (_result.Radars.Count == 0) return null;
         var origin = new Point3D(_x[0], _y[0], _z[0]);
         // Пустая рамка замыкает поверхность на земле и границах сцены.
         int width = _x.Length + 2, plane = width * (_y.Length + 2);

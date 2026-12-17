@@ -47,8 +47,74 @@ internal static class OverlayPresentationChecks
         check(!viewport.ShowRadioShadows, "the checkbox can hide the common volume");
 
         CheckBlindZones(check);
+        CheckRisingShadow(check);
     }
 
+    internal static void CheckRisingShadow(Action<bool, string> check)
+    {
+        const double wallX = 20, roofHeight = 45;
+        var scene = new Scene3D(new(0, 0, 80, 60), new Building3D(new(2, 27, 4, 33), 0, 2),
+            [new Building3D(new(wallX, 10, 24, 50), 0, roofHeight)], upperElevation: 120);
+        var result = new RadarPlacementSolver3D().Solve(scene, new() { RadarCount = 1, Radius = 110 },
+            new() { CoverageStep = 4 }, new() { VerticalCoverageStep = 4 });
+        var radar = result.Radars.Single();
+        var zones = new SpatialBlindZones(result);
+        var y = radar.Position.Y;
+        double Boundary(double x) => radar.Position.Z + (roofHeight - radar.Position.Z) *
+            (x - radar.Position.X) / (wallX - radar.Position.X);
+        var z = (Boundary(28) + Boundary(42)) / 2;
+        var near = new Point3D(28, y, z);
+        var far = new Point3D(42, y, z);
+        var clearAbove = new Point3D(42, y, Boundary(42) + 4);
+        check(radar.Position.Z < roofHeight && z > roofHeight, "radar below roof; horizontal slice above it");
+        check(Visibility3D.CanObserve(scene, radar.Position, near, radar.Radius)
+            && !Visibility3D.CanObserve(scene, radar.Position, far, radar.Radius)
+            && Visibility3D.CanObserve(scene, radar.Position, clearAbove, radar.Radius),
+            "solver visibility follows the rising roof tangent, not a fixed down slope");
+        check(!zones.IsBlind(near) && zones.IsBlind(far) && !zones.IsBlind(clearAbove),
+            "a single observer shades only the hidden part of the above-roof slice");
+        var mesh = zones.Surface ?? throw new Exception("Single radar should produce a shadow surface.");
+        Vector3 Local(Point3D p) => new((float)(p.X - mesh.Origin.X), (float)(p.Y - mesh.Origin.Y),
+            (float)(p.Z - mesh.Origin.Z));
+        check(mesh.UpperElevation > roofHeight && InsideSurface(mesh, Local(far))
+            && !InsideSurface(mesh, Local(near)) && !InsideSurface(mesh, Local(clearAbove)),
+            "3D mesh rises above the roof but does not fill visible air");
+        check(!zones.IsBlind(new(22, y, 20)) && !zones.IsBlind(new(79, 59, 120)),
+            "the building interior and points beyond the radar radius are not shadows");
+        var renderScene = new Scene("rising-shadow", SceneMode.ThreeD, new Box3D(new(0, 0, 0), new(80, 60, 120)),
+            new SceneObject("roof", SceneObjectType.Kii, new Box3D(new(2, 27, 0), new(2, 6, 2))));
+            renderScene.AddObstacle(new SceneObject("wall", SceneObjectType.Obstacle, new Box3D(new(wallX, 10, 0), new(4, 40, roofHeight))));
+        var viewport = new SceneView { Scene = renderScene, ShowRadioShadows = true, ShowCoverageVolume = false,
+            ShowShadowSlice = true, SpatialPlacement = new(renderScene, null!, result) };
+        viewport.SetCurrentValue(SceneView.ShadowHeightProperty, z);
+        var camera = new SceneProjection3D(renderScene, new Rect(0, 0, 400, 300), 1, default, 0, 76, 1);
+        const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        typeof(SceneView).GetMethod("UpdateRenderer3D", Private)!.Invoke(viewport, [camera]);
+        var renderer = (Scene3DRenderer)typeof(SceneView).GetField("_renderer3D", Private)!.GetValue(viewport)!;
+        check(viewport.ShadowHeightLimit >= z && viewport.HasVolumetricShadows &&
+            (double)typeof(Scene3DRenderer).GetField("_sliceElevation", Private)!.GetValue(renderer)! == z,
+            "viewport sends a single radar's real above-roof slice and volume to the renderer");
+        renderer.Dispose();
+    }
+    // Diagnostic: an analytic ray through a narrow obstacle can be missed by the sampled volume.
+    internal static void InspectThinShadow(Action<bool, string> check)
+    {
+        var scene = new Scene3D(new(0, 0, 120, 120), new Building3D(new(8, 11, 10, 11.4), 0, 2),
+            [new Building3D(new(28, 11, 30, 11.4), 0, 42)], upperElevation: 100);
+        var result = new RadarPlacementSolver3D().Solve(scene, new() { RadarCount = 1, Radius = 120 },
+            new() { CoverageStep = 30 }, new() { VerticalCoverageStep = 20 });
+        var radar = result.Radars.Single().Position;
+        var blocked = new Point3D(86, radar.Y, 27);
+        var clear = new Point3D(86, radar.Y + 10, 27);
+        var zones = new SpatialBlindZones(result);
+        var mesh = zones.Surface;
+        check(zones.IsBlind(blocked) && !zones.IsBlind(clear),
+            "thin obstacle blocks the analytic line of sight but not the offset control ray");
+        bool meshIncludesWitness = mesh is not null && InsideSurface(mesh,
+            new Vector3((float)(blocked.X - mesh.Origin.X), (float)(blocked.Y - mesh.Origin.Y),
+                (float)(blocked.Z - mesh.Origin.Z)));
+        Console.WriteLine($"Narrow obstacle: visible to renderer mesh={meshIncludesWitness}, triangles={mesh?.Triangles.Length ?? 0}, exact shadow={zones.IsBlind(blocked)}");
+    }
     private static void CheckBlindZones(Action<bool, string> check)
     {
         var scene = new Scene3D(new(0, 0, 80, 60), new Building3D(new(2, 7, 4, 9), 0, 2),
