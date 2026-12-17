@@ -290,19 +290,14 @@
                                           IsChecked="{Binding #SceneViewport.ShowCoverageVolume, Mode=TwoWay}" />
                                 <CheckBox x:Name="RadioShadowToggle" Margin="0,0,10,0"
                                           IsChecked="{Binding #SceneViewport.ShowRadioShadows, Mode=TwoWay}"
-                                          IsEnabled="{Binding !#SceneViewport.IsRadioShadowOverviewRestricted}"
-                                          ToolTip.Tip="В общем виде для нескольких источников слой недоступен. Срез настраивается отдельно.">
+                                          ToolTip.Tip="Точка в радиусе хотя бы одного радара попадает в общую тень, если её не видит ни один радар.">
                                     <StackPanel Orientation="Horizontal" Spacing="5">
                                         <Border Width="8" Height="8" CornerRadius="2" Background="#B96F43" VerticalAlignment="Center" />
-                                        <TextBlock Text="Радиотени 3D" />
+                                        <TextBlock Text="{Binding #SceneViewport.RadioShadowLabel}" />
                                     </StackPanel>
                                 </CheckBox>
                                 <CheckBox Content="Срез" IsChecked="{Binding #SceneViewport.ShowShadowSlice, Mode=TwoWay}" />
                             </WrapPanel>
-                            <TextBlock x:Name="RadioShadowOverviewHint" FontSize="12"
-                                       Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"
-                                       IsVisible="{Binding #SceneViewport.IsRadioShadowOverviewRestricted}"
-                                       Text="Радиотени 3D скрыты в общем виде для нескольких источников." />
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8"
                                   IsVisible="{Binding #SceneViewport.ShowShadowSlice}">
                                 <Slider Minimum="0" Maximum="{Binding #SceneViewport.ShadowHeightLimit}"

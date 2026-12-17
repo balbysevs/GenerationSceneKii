@@ -49,7 +49,81 @@ builder.AfterSetup(_=>{
  desktop.Startup+=(_,_)=>Dispatcher.UIThread.Post(async()=>{
   try
   {
-   if (args.Contains("--overlay-ui-only"))
+   if (args.Length == 3 && args[0] == "--check-session")
+   {
+    foreach (string file in new[] { "project.zip", "preferences.json" })
+        File.Copy(Path.Combine(args[1], file), Path.Combine(temp, file));
+    var window = (MainWindow)desktop.MainWindow!;
+    var model = (MainViewModel)window.DataContext!;
+    window.Width=1440;window.Height=795;window.Show();
+    await model.StartSessionAsync(temp);
+    window.GetVisualDescendants().OfType<TabControl>().Single().SelectedIndex=1;
+    await model.RadarPlacement.CalculateCommand.ExecuteAsync(null);
+    var result = model.RadarPlacement.SpatialPlacement?.Result ?? throw new Exception(model.RadarPlacement.Error);
+    var viewport=window.FindControl<SceneView>("SceneViewport")!;
+    object Field(object obj, string name) => obj.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(obj)!;
+    void Set(string name,object value) => typeof(SceneView).GetField(name,BindingFlags.Instance|BindingFlags.NonPublic)!.SetValue(viewport,value);
+    viewport.FitScene();
+    Set("_azimuth",-32d); Set("_elevation",14d); Set("_zoom",2.01); Set("_pan",new Vector(-90,-179));
+    viewport.ZoomIn();viewport.ZoomOut();Set("_pan",new Vector(-90,-179));
+    viewport.InvalidateVisual();
+    await Capture(window,args[2]+".png");
+    var zones=(SceneGenerator.Desktop.Controls.Rendering.SpatialBlindZones)Field(viewport,"_blindZones");
+    Check(zones.IsBlind(new(5000,5000,0)) && !zones.IsBlind(new(4471.6,3795.7,0)) && !zones.IsBlind(new(5000,0,0)), "corner, visible and out-of-range points");
+    Console.WriteLine($"{model.SelectedScene!.Id} {zones.DescribePoint(new(5000,5000,0))} {zones.DescribePoint(new(4471.6,3795.7,0))}");
+    var renderer = Field(viewport,"_renderer3D");
+    var layer = Field(renderer,"_shadowLayer");
+    var projection = (SceneGenerator.Desktop.Controls.Rendering.SceneProjection3D)Field(renderer,"_projection");
+    var colors = (int[])layer.GetType().GetProperty("Colors")!.GetValue(layer)!;
+    var depths = (float[])layer.GetType().GetProperty("Depth")!.GetValue(layer)!;
+    int width = (int)Field(renderer,"_width"), pixels=0, bad=0,single=0,corner=0;
+    var sx=(double)Field(renderer,"_scaleX");
+    var sy=(double)Field(renderer,"_scaleY");
+    for (int i=0;i<colors.Length;i++) if (colors[i]!=0)
+    {
+        pixels++;
+        var p=projection.Unproject(new Point(projection.Plot.X+(i%width+.5)/sx,projection.Plot.Y+(i/width+.5)/sy),depths[i]);
+        var target=new Point3D(p.X,p.Y,Math.Max(p.Z,result.Scene.GroundElevation));
+        int reach=result.Radars.Count(r=>target.DistanceTo(r.Position)<=r.Radius);
+        if(reach==1) single++;
+        if(p.X>4700 && p.Y>4700) corner++;
+        if(!result.Scene.IsObservable(target)||reach==0||result.Radars.Any(r=>Visibility3D.CanObserve(result.Scene,r.Position,target,r.Radius))) bad++;
+    }
+    Console.WriteLine($"Actual shadow pixels {pixels}, bad {bad}, single {single}, corner {corner}");
+    Check(single>0 && corner>0 && bad==0,"volume pixels");
+    viewport.ShowRadioShadows=false;viewport.ShowCoverageVolume=false;viewport.ShadowHeight=24;viewport.ShowShadowSlice=true;
+    await Capture(window,args[2]+"-slice.png");
+    var sliceProjection = (SceneGenerator.Desktop.Controls.Rendering.SceneProjection3D)Field(renderer,"_projection");
+    double sliceHeight = (double)Field(renderer,"_sliceElevation");
+    using var noSlice = new SceneGenerator.Desktop.Controls.Rendering.Scene3DRenderer();
+    noSlice.Update(viewport.Scene!, sliceProjection, (Color)Field(renderer,"_kiiColor"),
+        (Color)Field(renderer,"_obstacleColor"));
+    var slicePixels = (int[])Field(renderer,"_pixels");
+    var originalPixels = (int[])Field(noSlice,"_pixels");
+    var opaqueDepth = (float[])Field(noSlice,"_depth");
+    width = (int)Field(renderer,"_width");
+    sx = (double)Field(renderer,"_scaleX");
+    sy = (double)Field(renderer,"_scaleY");
+    int changed = 0, hiddenByOne = 0, invalidSlice = 0;
+    for (int i = 0; i < slicePixels.Length; i++)
+    {
+        if (slicePixels[i] == originalPixels[i]) continue;
+        changed++;
+        var screen = new Point(sliceProjection.Plot.X + (i % width + .5) / sx,
+            sliceProjection.Plot.Y + (i / width + .5) / sy);
+        var planeDepth = sliceProjection.DepthOnHorizontalPlane(screen.Y, sliceHeight);
+        var p = sliceProjection.Unproject(screen, planeDepth);
+        var target = new Point3D(p.X, p.Y, sliceHeight);
+        int reach = result.Radars.Count(r => target.DistanceTo(r.Position) <= r.Radius);
+        if (reach == 1) hiddenByOne++;
+        if (planeDepth < opaqueDepth[i] || !result.Scene.IsObservable(target) || reach == 0 ||
+            result.Radars.Any(r => Visibility3D.CanObserve(result.Scene, r.Position, target, r.Radius)))
+            invalidSlice++;
+    }
+    Console.WriteLine($"Actual slice pixels {changed}, bad {invalidSlice}, single {hiddenByOne}");
+    Check(changed > 0 && hiddenByOne > 0 && invalidSlice == 0, "slice pixels");
+   }
+   else if (args.Contains("--overlay-ui-only"))
     await OverlayPresentationChecks.RunAsync((MainWindow)desktop.MainWindow!, Check, artifacts);
    else
     await Run(desktop);
@@ -425,8 +499,8 @@ async Task Run(IClassicDesktopStyleApplicationLifetime desktop)
      "viewport binds the matching 3D volume and towers");
  Check(viewer.HasShadowSlice && viewer.ShowRadioShadows, "a 3D result enables the radio shadow slice");
  CheckRadioShadows();
- await Wait(() => viewer.HasVolumetricShadows, "the 3D view renders the shadow wedges");
- Check(viewer.HasVolumetricShadows, "the viewport displays a 3D shadow mesh");
+ bool hasBlindZones = new SceneGenerator.Desktop.Controls.Rendering.SpatialBlindZones(viewer.SpatialPlacement!.Result).Surface is not null;
+ await Wait(() => viewer.HasVolumetricShadows == hasBlindZones, "the viewport displays the common blind zones of the solved scene");
  await Capture(main, "main-with-spatial-placement.png");
  radarSelector.SelectedIndex = 1;
  await Wait(() => viewer.SelectedRadarIndex == 1, "selected 3D radar");
@@ -440,8 +514,7 @@ async Task Run(IClassicDesktopStyleApplicationLifetime desktop)
      "switching to top view retains the calculated scene");
  var projectedRadar = (Geometry)overlayField.GetValue(viewer)!;
  var map = savedPlacement.Result.Coverage;
- Check(viewer.ShadowHeightLimit == savedPlacement.Result.Scene.Obstacles.Max(b => b.RoofElevation) -
-     savedPlacement.Result.Scene.GroundElevation, "the shadow slice slider spans the height of the obstacles");
+ Check(viewer.ShadowHeightLimit == map.SampledUpperElevation - map.LowerElevation, "the common shadow slice spans the computed height");
  int index = map.CoveredIndices(0).First();
  var center = map.GetCellCenter(index % map.Columns, index / map.Columns % map.Rows, index / (map.Columns * map.Rows));
  Check(projectedRadar.FillContains(new Point(center.X, center.Y)), "covered spatial cells appear over their XY coordinates");
@@ -450,7 +523,7 @@ async Task Run(IClassicDesktopStyleApplicationLifetime desktop)
  Check(viewer.Is3DActive && ReferenceEquals(savedPlacement, viewer.SpatialPlacement),
      "switching back restores the same 3D result");
  radarSelector.SelectedIndex = 0;
- await Wait(() => viewer.SelectedRadarIndex == 0 && viewer.HasVolumetricShadows, "combined radar shadow mesh");
+ await Wait(() => viewer.SelectedRadarIndex == 0 && viewer.HasVolumetricShadows == hasBlindZones, "combined radar shadow mesh");
  viewer.RotateView(55, 12);
  viewer.ZoomIn();
  viewer.ZoomIn();
@@ -461,7 +534,7 @@ async Task Run(IClassicDesktopStyleApplicationLifetime desktop)
  viewer.RotateView(30, -10);
  viewer.ZoomIn();
  viewer.ZoomIn();
- Check(viewer.HasVolumetricShadows && !viewer.ShowShadowSlice, "shadows remain visible as a mesh when the slice and coverage dome are hidden");
+ Check(viewer.HasVolumetricShadows == hasBlindZones && !viewer.ShowShadowSlice, "the common shadow layer is independent of the slice and coverage dome");
  await Capture(main, "main-with-volumetric-shadows.png");
  viewer.ShowShadowSlice = true;
  viewer.ShadowHeight = 24;
@@ -472,7 +545,7 @@ async Task Run(IClassicDesktopStyleApplicationLifetime desktop)
  vm.SelectedScene = vm.Scenes[1];
  Check(viewer.SpatialPlacement is null && !viewer.HasVolumetricShadows, "an unsolved scene never inherits the preceding shadows");
  vm.SelectedScene = selectedScene;
- await Wait(() => viewer.HasVolumetricShadows, "returning to the solved scene restores its shadow geometry");
+ await Wait(() => viewer.HasVolumetricShadows == hasBlindZones, "returning to the solved scene restores its shadow geometry");
  await Capture(main, "slice.png");
 }
 void CheckRadioShadows()

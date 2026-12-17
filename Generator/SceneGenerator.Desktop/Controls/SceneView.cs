@@ -62,8 +62,8 @@ public class SceneView : Control
         AvaloniaProperty.Register<SceneView, bool>(nameof(ShowRadioShadows), true);
     public static readonly StyledProperty<int> RadioShadowSourceCountProperty =
         AvaloniaProperty.Register<SceneView, int>(nameof(RadioShadowSourceCount));
-    public static readonly DirectProperty<SceneView, bool> IsRadioShadowOverviewRestrictedProperty =
-        AvaloniaProperty.RegisterDirect<SceneView, bool>(nameof(IsRadioShadowOverviewRestricted), view => view.IsRadioShadowOverviewRestricted);
+    public static readonly DirectProperty<SceneView, string> RadioShadowLabelProperty =
+        AvaloniaProperty.RegisterDirect<SceneView, string>(nameof(RadioShadowLabel), view => view.RadioShadowLabel);
     public static readonly StyledProperty<double> ShadowHeightProperty =
         AvaloniaProperty.Register<SceneView, double>(nameof(ShadowHeight), 0,
             validate: height => double.IsFinite(height) && height >= 0);
@@ -93,9 +93,7 @@ public class SceneView : Control
     public bool HasVolumetricShadows => _shadowVolume is { Triangles.Length: > 0 };
     public bool ShowRadioShadows { get => GetValue(ShowRadioShadowsProperty); set => SetValue(ShowRadioShadowsProperty, value); }
     public int RadioShadowSourceCount { get => GetValue(RadioShadowSourceCountProperty); set => SetValue(RadioShadowSourceCountProperty, value); }
-    private bool _isRadioShadowOverviewRestricted;
-    public bool IsRadioShadowOverviewRestricted => _isRadioShadowOverviewRestricted;
-    public bool RadioShadowOverlayEnabled => ShowRadioShadows && !IsRadioShadowOverviewRestricted;
+    public string RadioShadowLabel => _radioShadowLabel;
     public double ShadowHeight { get => GetValue(ShadowHeightProperty); set => SetValue(ShadowHeightProperty, value); }
     public bool HasShadowSlice => _hasShadowSlice;
     public string CoverageLabel => _coverageLabel;
@@ -131,6 +129,8 @@ public class SceneView : Control
     private Geometry? _coverageOverlay;
     private bool _coverageOverlayReady;
     private SpatialCoverageSurface? _coverageSurface;
+    private string _radioShadowLabel = "Радиотени 3D";
+    private SpatialBlindZones? _blindZones;
     private SpatialCoverageSurface? _shadowVolume;
     private bool _shadowVolumeReady;
     private Geometry? _radioShadows;
@@ -184,9 +184,9 @@ public class SceneView : Control
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == RadioShadowSourceCountProperty || change.Property == SelectedRadarIndexProperty)
-            SetAndRaise(IsRadioShadowOverviewRestrictedProperty, ref _isRadioShadowOverviewRestricted,
-                RadioShadowSourceCount > 1 && SelectedRadarIndex <= 0);
+        if (change.Property == RadioShadowSourceCountProperty)
+            SetAndRaise(RadioShadowLabelProperty, ref _radioShadowLabel,
+                RadioShadowSourceCount > 1 ? "Общие слепые зоны 3D" : "Радиотени 3D");
         if (change.Property == OnlyKiiProperty)
         {
             _mapLayer.Invalidate();
@@ -210,7 +210,7 @@ public class SceneView : Control
         }
         else if (change.Property == SpatialPlacementProperty || change.Property == SelectedRadarIndexProperty)
         {
-            ResetPlacementRendering();
+            ResetPlacementRendering(keepBlindZones: change.Property == SelectedRadarIndexProperty);
             RefreshShadowControls();
         }
         else if (change.Property == ShadowHeightProperty)
@@ -243,7 +243,9 @@ public class SceneView : Control
     {
         var result = GetSpatialResult();
         double limit = 0;
-        if (result is not null)
+        if (result?.Radars.Count > 1)
+            limit = result.Coverage.SampledUpperElevation - result.Scene.GroundElevation;
+        else if (result is not null)
         {
             double ground = result.Scene.GroundElevation;
             foreach (var obstacle in result.Scene.Obstacles)
@@ -257,13 +259,14 @@ public class SceneView : Control
         if (result is not null && ShadowHeight > limit) SetCurrentValue(ShadowHeightProperty, limit);
     }
 
-    private void ResetPlacementRendering()
+    private void ResetPlacementRendering(bool keepBlindZones = false)
     {
         _coverageOverlay = null;
         _coverageOverlayReady = false;
         _coverageSurface = null;
         _shadowVolume = null;
         _shadowVolumeReady = false;
+        if (!keepBlindZones) _blindZones = null;
         _radioShadows = null;
         _shadowsDirty = true;
     }
@@ -464,7 +467,7 @@ public class SceneView : Control
             context.DrawGeometry(null, new Pen(GridBrush, 1.25), floor);
             using (context.PushOpacity(.8)) DrawGroundGrid(context, scene, projection);
             var placement = GetSpatialResult();
-            if (!OnlyKii && ShowShadowSlice && placement is not null) DrawRadioShadows(context, projection, placement);
+            if (!OnlyKii && ShowShadowSlice && placement?.Radars.Count == 1) DrawRadioShadows(context, projection, placement);
             UpdateRenderer3D(projection);
             context.DrawImage(_renderer3D.GetImage(_hoveredObject), projection.Plot);
             if (placement is not null) DrawSpatialPlacement(context, projection, placement);
@@ -483,7 +486,7 @@ public class SceneView : Control
         double elevation = result.Scene.GroundElevation + Math.Min(ShadowHeight, ShadowHeightLimit);
         if (_shadowsDirty)
         {
-            _radioShadows = SpatialRadioShadows.Create(result.Scene, VisibleRadars(result.Radars), elevation);
+            _radioShadows = SpatialRadioShadows.Create(result.Scene, result.Radars, elevation);
             _shadowsDirty = false;
         }
         if (_radioShadows is null) return;
@@ -495,6 +498,8 @@ public class SceneView : Control
         using (context.PushTransform(matrix))
             context.DrawGeometry(ShadowBrush, new Pen(ShadowOutline, 1.15 / scale), _radioShadows);
     }
+
+    private SpatialBlindZones GetBlindZones(RadarPlacementResult3D result) => _blindZones ??= new(result);
 
     private void DrawSpatialPlacement(DrawingContext context, SceneProjection3D projection, RadarPlacementResult3D result)
     {
@@ -564,6 +569,8 @@ public class SceneView : Control
                     rangeDomes = _coverageSurface ??= SpatialCoverageSurface.Create(result, RadarIndex);
                 else top = Math.Max(top, result.Coverage.SampledUpperElevation);
             }
+            if (!OnlyKii && ShowRadioShadows && result.Radars.Count > 1)
+                top = Math.Max(top, GetBlindZones(result).UpperElevation);
             if (ShowShadowSlice) top = Math.Max(top, result.Scene.GroundElevation + Math.Min(ShadowHeight, ShadowHeightLimit));
             displayTop = top;
         }
@@ -576,14 +583,19 @@ public class SceneView : Control
     {
         var result = OnlyKii ? null : GetSpatialResult();
         if (result is not null && ShowCoverageVolume) _coverageSurface ??= SpatialCoverageSurface.Create(result, RadarIndex);
-        if (result is not null && RadioShadowOverlayEnabled && !_shadowVolumeReady)
+        if (result is not null && ShowRadioShadows && !_shadowVolumeReady)
         {
-            _shadowVolume = SpatialShadowVolume.Create(result, RadarIndex);
+            _shadowVolume = result.Radars.Count > 1
+                ? GetBlindZones(result).Surface
+                : SpatialShadowVolume.Create(result, RadarIndex);
             _shadowVolumeReady = true;
         }
+        var common = result?.Radars.Count > 1 && (ShowRadioShadows || ShowShadowSlice) ? GetBlindZones(result) : null;
+        double? slice = common is not null && ShowShadowSlice
+            ? projection.GroundZ + Math.Min(ShadowHeight, ShadowHeightLimit) : null;
         _renderer3D.Update(Scene!, projection, BrushColor(KiiBrush, Colors.DodgerBlue),
             BrushColor(ObstacleBrush, Colors.Gray), result is not null && ShowCoverageVolume ? _coverageSurface : null,
-            result is not null && RadioShadowOverlayEnabled ? _shadowVolume : null, OnlyKii);
+            result is not null && ShowRadioShadows ? _shadowVolume : null, OnlyKii, common, slice);
     }
 
     private static Color BrushColor(IBrush brush, Color fallback) => brush is ISolidColorBrush solid
@@ -697,6 +709,8 @@ public class SceneView : Control
             var hit = Anchor3D(projection, screen);
             location = new Point2D(hit.X, hit.Y);
             altitude = $"   Z {hit.Z:0.#} м";
+            if (!OnlyKii && (ShowRadioShadows || ShowShadowSlice) && GetSpatialResult() is { Radars.Count: > 1 } result)
+                altitude += "   ·   " + GetBlindZones(result).DescribePoint(new(hit.X, hit.Y, hit.Z));
         }
         else if (!Is3DActive && TryGetViewport(out var view) && view.Plot.Contains(screen))
             location = view.ToWorld(screen);

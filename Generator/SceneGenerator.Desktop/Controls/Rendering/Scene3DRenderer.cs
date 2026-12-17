@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Vector3 = System.Numerics.Vector3;
 using System.Runtime.InteropServices;
 using Avalonia;
@@ -31,6 +32,8 @@ internal sealed class Scene3DRenderer : IDisposable
     private readonly SurfaceLayer _shadowLayer = new(isShadow: true);
     private SpatialCoverageSurface? _surface;
     private SpatialCoverageSurface? _shadowSurface;
+    private SpatialBlindZones? _blindZones;
+    private double? _sliceElevation;
     private WriteableBitmap? _bitmap;
     private bool _onlyKii;
     private bool _dirty;
@@ -38,10 +41,12 @@ internal sealed class Scene3DRenderer : IDisposable
 
     /// <summary>Перестраивает кадр при изменении сцены, проекции или слоёв покрытия и радиотени.</summary>
     public void Update(Scene scene, SceneProjection3D projection, Color kiiColor, Color obstacleColor,
-        SpatialCoverageSurface? surface = null, SpatialCoverageSurface? shadows = null, bool onlyKii = false)
+        SpatialCoverageSurface? surface = null, SpatialCoverageSurface? shadows = null, bool onlyKii = false,
+        SpatialBlindZones? blindZones = null, double? sliceElevation = null)
     {
         if (_onlyKii == onlyKii && ReferenceEquals(scene, _scene) && scene.Objects.Count == _objectCount &&
             projection == _projection && kiiColor == _kiiColor && obstacleColor == _obstacleColor &&
+            ReferenceEquals(blindZones, _blindZones) && sliceElevation == _sliceElevation &&
             ReferenceEquals(surface, _surface) && ReferenceEquals(shadows, _shadowSurface) && _bitmap is not null) return;
         if (!ReferenceEquals(scene, _scene)) _centers.Clear();
         _onlyKii = onlyKii;
@@ -49,6 +54,8 @@ internal sealed class Scene3DRenderer : IDisposable
         _objectCount = scene.Objects.Count;
         _surface = surface;
         _shadowSurface = shadows;
+        _blindZones = blindZones;
+        _sliceElevation = sliceElevation;
         double resolution = Math.Min(2, Math.Min(1600 / projection.Plot.Width, 1200 / projection.Plot.Height));
         int width = Math.Max(1, (int)Math.Ceiling(projection.Plot.Width * resolution));
         int height = Math.Max(1, (int)Math.Ceiling(projection.Plot.Height * resolution));
@@ -77,7 +84,44 @@ internal sealed class Scene3DRenderer : IDisposable
         foreach (int index in visible) DrawMarker(scene.Objects[index], index);
         if (surface is not null) DrawSurface(surface, _coverageLayer);
         if (shadows is not null) DrawSurface(shadows, _shadowLayer);
+        if (blindZones is not null && (shadows is not null || sliceElevation.HasValue))
+            ApplyBlindZones(blindZones, sliceElevation);
         _dirty = true;
+    }
+
+    // В просвете передней грани за ней может быть виден другой участок общей тени.
+    private void ApplyBlindZones(SpatialBlindZones zones, double? sliceElevation)
+    {
+        int sliceColor = Pack(Color.FromArgb(191, 206, 121, 71), 1);
+        var limits = new ParallelOptions { MaxDegreeOfParallelism = Math.Min(4, Environment.ProcessorCount) };
+        Parallel.For(0, _height, limits, y =>
+        {
+            double screenY = _projection.Plot.Y + (y + .5) / _scaleY;
+            double planeDepth = sliceElevation is double z ? _projection.DepthOnHorizontalPlane(screenY, z) : 0;
+            for (int x = 0; x < _width; x++)
+            {
+                int index = y * _width + x;
+                bool volume = _shadowSurface is not null && _shadowLayer.Colors[index] != 0;
+                bool slice = sliceElevation.HasValue && planeDepth >= _depth[index];
+                if (!volume && !slice) continue;
+                var screen = new Point(_projection.Plot.X + (x + .5) / _scaleX, screenY);
+                if (volume)
+                {
+                    float back = Math.Max(_shadowLayer.BackDepth[index], _depth[index]);
+                    if (zones.FindBlindDepth(_projection, screen, _shadowLayer.Depth[index], back) is float depth)
+                        _shadowLayer.Depth[index] = depth;
+                    else
+                        _shadowLayer.Colors[index] = 0;
+                }
+                // Срез проверяется на точной высоте ползунка даже между слоями сетки.
+                if (slice)
+                {
+                    var p = _projection.Unproject(screen, planeDepth);
+                    if (zones.IsBlind(new(p.X, p.Y, sliceElevation!.Value)))
+                        _pixels[index] = Blend(_pixels[index], sliceColor);
+                }
+            }
+        });
     }
 
     public SceneObject? FindObjectAt(Point screen)
@@ -245,7 +289,7 @@ internal sealed class Scene3DRenderer : IDisposable
     /// <summary>Проецирует треугольники слоя и вычисляет освещение по нормалям вершин.</summary>
     private void DrawSurface(SpatialCoverageSurface surface, SurfaceLayer layer)
     {
-        layer.Reset(_pixels.Length);
+        layer.Reset(_pixels.Length, layer.IsShadow && _blindZones is not null);
         var eye = new Vector3((float)_projection.DepthX, (float)_projection.DepthY, (float)_projection.DepthZ);
         var up = new Vector3((float)_projection.UpX, (float)_projection.UpY, (float)_projection.UpZ);
         var right = new Vector3((float)_projection.RightX, (float)_projection.RightY, 0);
@@ -381,6 +425,8 @@ internal sealed class Scene3DRenderer : IDisposable
     private void SurfacePixel(SurfaceLayer layer, int x, int y, double depth, double light, double rim)
     {
         int index = y * _width + x;
+        if (layer.BackDepth.Length != 0 && depth < layer.BackDepth[index])
+            layer.BackDepth[index] = (float)depth;
         if (depth < _depth[index] || depth < layer.Depth[index]) return;
         layer.Depth[index] = (float)depth;
         light = Math.Clamp(light, 0, 1);
@@ -428,6 +474,7 @@ internal sealed class Scene3DRenderer : IDisposable
         _simpleRoofs.Clear();
         _pixels = []; _displayPixels = []; _depth = []; _owners = [];
         _surface = null; _shadowSurface = null;
+        _blindZones = null; _sliceElevation = null;
         _coverageLayer.Release(); _shadowLayer.Release();
     }
 
@@ -436,8 +483,9 @@ internal sealed class Scene3DRenderer : IDisposable
         public bool IsShadow { get; } = isShadow;
         public int[] Colors { get; private set; } = [];
         public float[] Depth { get; private set; } = [];
+        public float[] BackDepth { get; private set; } = [];
 
-        public void Reset(int length)
+        public void Reset(int length, bool trackBack)
         {
             if (Colors.Length != length)
             {
@@ -446,12 +494,19 @@ internal sealed class Scene3DRenderer : IDisposable
             }
             else Array.Clear(Colors);
             Array.Fill(Depth, float.NegativeInfinity);
+            if (trackBack)
+            {
+                if (BackDepth.Length != length) BackDepth = new float[length];
+                Array.Fill(BackDepth, float.PositiveInfinity);
+            }
+            else BackDepth = [];
         }
 
         public void Release()
         {
             Colors = [];
             Depth = [];
+            BackDepth = [];
         }
     }
 
