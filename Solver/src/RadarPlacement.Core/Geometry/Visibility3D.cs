@@ -17,10 +17,7 @@ public static class Visibility3D
     internal static bool IsVisibleUnchecked(Scene3D scene, Point3D radar, Point3D target, double radius)
     {
         if (radar.DistanceTo(target) > radius) return false;
-        var obstacles = scene.Obstacles;
-        for (int i = 0; i < obstacles.Count; i++)
-            if (BlocksSegment(obstacles[i], radar, target)) return false;
-        return true;
+        return !scene.Index.Blocks(radar, target, scene.Obstacles);
     }
 
     /// <summary>Пересекает интервал отрезка с тремя полосами здания. Касание после начала закрывает луч.</summary>
@@ -35,7 +32,7 @@ public static class Visibility3D
         return Clip(start.X, end.X - start.X, footprint.MinX, footprint.MaxX, ref enter, ref exit) &&
             Clip(start.Y, end.Y - start.Y, footprint.MinY, footprint.MaxY, ref enter, ref exit) &&
             Clip(start.Z, end.Z - start.Z, building.BaseElevation, building.RoofElevation, ref enter, ref exit) &&
-            exit > 0 && enter <= exit;
+            footprint.Blocks(start.X, start.Y, end.X - start.X, end.Y - start.Y, enter, exit);
     }
 
     /// <summary>Сужает допустимый интервал параметра отрезка по одной координате.</summary>

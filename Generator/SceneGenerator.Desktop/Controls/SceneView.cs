@@ -467,7 +467,7 @@ public class SceneView : Control
         {
             var position = radar.Position;
             if (radar.TowerHeight > 0)
-                context.DrawLine(TowerPen, projection.ToScreen(position.X, position.Y, result.Scene.CriticalInfrastructure.RoofElevation),
+                context.DrawLine(TowerPen, projection.ToScreen(position.X, position.Y, position.Z - radar.TowerHeight),
                     projection.ToScreen(position.X, position.Y, position.Z));
         }
         DrawRadarMarkers(context, radars.Select(radar =>

@@ -75,7 +75,7 @@ internal static class CoverageOverlay
     }
 
     /// <summary>Строит объединённый силуэт теней препятствий в пределах квадрата, описанного вокруг круга покрытия.</summary>
-    private static Geometry? CreateShadows(Point center, double radius, IReadOnlyList<Rectangle2D> obstacles)
+    private static Geometry? CreateShadows(Point center, double radius, IReadOnlyList<Footprint2D> obstacles)
     {
         Point[] clipBounds = PolygonClip.RectangleCorners(-radius, -radius, radius, radius);
         var geometry = new StreamGeometry();
@@ -91,11 +91,11 @@ internal static class CoverageOverlay
             double maxY = obstacle.MaxY - center.Y;
             if (minX > radius || minY > radius || maxX < -radius || maxY < -radius) continue;
 
-            var corners = PolygonClip.RectangleCorners(minX, minY, maxX, maxY);
+            foreach (var corners in PolygonClip.Rings(obstacle))
             for (int index = 0; index < corners.Length; index++)
             {
-                var start = corners[index];
-                var end = corners[(index + 1) % corners.Length];
+                var start = corners[index] - (Vector)center;
+                var end = corners[(index + 1) % corners.Length] - (Vector)center;
                 var shadow = ClipBehindEdge(clipBounds, start, end);
                 if (shadow.Count < 3) continue;
 

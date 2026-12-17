@@ -15,7 +15,7 @@ internal static class RadarArrayJson3D
             var radar = result.Radars[i];
             writer.WriteStartObject();
             writer.WriteString("id", ids[i]);
-            writer.WriteString("objectId", kiiId);
+            writer.WriteString("objectId", result.Scene.Roofs[radar.RoofIndex].Footprint.ObjectId ?? kiiId);
             writer.WriteStartObject("position");
             writer.WriteNumber("x", radar.Position.X);
             writer.WriteNumber("y", radar.Position.Y);

@@ -4,7 +4,7 @@ namespace RadarPlacement.Core.Geometry;
 public sealed record Building3D
 {
     /// <summary>Прямоугольное основание здания.</summary>
-    public Rectangle2D Footprint { get; }
+    public Footprint2D Footprint { get; }
     /// <summary>Абсолютная отметка основания.</summary>
     public double BaseElevation { get; }
     /// <summary>Высота здания.</summary>
@@ -13,7 +13,7 @@ public sealed record Building3D
     public double RoofElevation => BaseElevation + Height;
 
     /// <summary>Проверяет основание и положительную конечную высоту здания.</summary>
-    public Building3D(Rectangle2D footprint, double baseElevation, double height)
+    public Building3D(Footprint2D footprint, double baseElevation, double height)
     {
         ArgumentNullException.ThrowIfNull(footprint);
         if (!double.IsFinite(baseElevation) || !double.IsFinite(height) || height <= 0 ||

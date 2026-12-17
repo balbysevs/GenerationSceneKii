@@ -6,6 +6,34 @@ using static CoreFixtures;
 
 internal static class SpatialGeometryChecks
 {
+    internal static void MultipleRoofs()
+    {
+        var shell = new Point2D[] { new(1, 1), new(9, 1), new(9, 9), new(1, 9) };
+        var hole = new Point2D[] { new(3, 3), new(7, 3), new(7, 7), new(3, 7) };
+        var courtyard = Footprint2D.FromRings(shell, new[] { hole });
+        var triangle = Footprint2D.FromRings(new Point2D[] { new(12, 1), new(18, 1), new(12, 7) },
+            Array.Empty<Point2D[]>());
+        Require(!courtyard.Contains(new(5, 5)) && courtyard.Contains(courtyard.Center), "Центр попал во двор.");
+        var plain = new Scene2D(R(0, 0, 20, 10), courtyard, new[] { triangle });
+        Require(plain.IsObservable(new(5, 5)), "Двор исключён из наблюдаемой области.");
+        Require(Visibility2D.CanObserve(plain, new(15, 6), new(19, 6), 10), "Ложная тень от габаритов.");
+        Require(!Visibility2D.CanObserve(plain, new(10, 2), new(19, 2), 10), "Луч прошёл сквозь помеху.");
+        var wall = new Building3D(courtyard, 0, 8);
+        Require(!Visibility3D.BlocksSegment(wall, new(5, 5, 10), new(5, 5, 1)), "Луч во дворе перекрыт.");
+        Require(Visibility3D.BlocksSegment(wall, new(5, 5, 6), new(10, 5, 6)), "Луч прошёл сквозь стену двора.");
+        var roofs = new Scene3D(R(0, 0, 20, 10), wall, upperElevation: 20,
+            additionalRoofs: new[] { new Building3D(triangle, 0, 14) });
+        var result = SpatialFixtures.Solve(roofs, radius: 3000, count: 10,
+            grid: new() { CandidateStep = 100, CoverageStep = 5 }, spatial: new() { TowerHeightStep = 30, VerticalCoverageStep = 10 });
+        Require(result.Scene.WithOpenSky().Roofs.Count == 2, "Открытое небо потеряло крышу.");
+        foreach (var radar in result.Radars)
+        {
+            var roof = roofs.Roofs[radar.RoofIndex];
+            Require(roof.Footprint.Contains(radar.Position.Horizontal) &&
+                radar.Position.Z == roof.RoofElevation + radar.TowerHeight, "Неверная крыша или высота вышки.");
+        }
+    }
+
     /// <summary>Проверяет сферическую дальность, полёт над крышей, касания и прозрачность КИИ.</summary>
     internal static void Visibility()
     {
@@ -28,7 +56,10 @@ internal static class SpatialGeometryChecks
         Throws<ArgumentException>(() => new Building3D(R(0, 0, 1, 1), 0, 0));
         Throws<ArgumentException>(() => SpatialFixtures.Scene(1));
         Throws<ArgumentException>(() => SpatialFixtures.Scene(double.PositiveInfinity));
-        Throws<ArgumentException>(() => new Scene3D(R(0, 0, 8, 8), new(R(1, 1, 2, 2), 1, 2)));
+        Throws<ArgumentException>(() => new Scene3D(R(0, 0, 8, 8), new(R(1, 1, 2, 2), -1, 2)));
+        var raised = new Scene3D(R(0, 0, 8, 8), new(R(1, 1, 2, 2), 1, 2));
+        Require(raised.IsObservable(new(1.5, 1.5, .5)) && !raised.IsObservable(new(1.5, 1.5, 1.5)),
+            "Не учтена высота основания OSM.");
         Throws<ArgumentException>(() => new SpatialSettings { TowerHeightStep = 0 }.Validate());
         Throws<ArgumentException>(() => new SpatialSettings { VerticalCoverageStep = double.NaN }.Validate());
         Throws<ArgumentOutOfRangeException>(() => new SpatialSettings { TowerCostAt30Meters = -1 }.Validate());

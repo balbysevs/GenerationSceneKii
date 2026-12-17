@@ -5,7 +5,7 @@ using RadarPlacement.Serialization.Internal;
 
 namespace RadarPlacement.Serialization;
 
-/// <summary>Читает прямоугольные сцены 3D schemaVersion 1.0 с одним КИИ.</summary>
+/// <summary>Читает сцены 3D версий 1.0 и 1.1.</summary>
 public sealed class SceneJsonReader3D
 {
     /// <summary>Читает строку JSON. Пропущенный или null bounds.max.z означает неограниченную высоту.</summary>
@@ -17,7 +17,6 @@ public sealed class SceneJsonReader3D
         JsonInput.Kind(root, JsonValueKind.Object, "$");
         if (root.TryGetProperty("radars", out _) || root.TryGetProperty("solver", out _))
             throw new RadarJsonException("$", "Загрузите исходную сцену, а не результат расчёта.");
-        JsonInput.Expect(root, "schemaVersion", "1.0", "$");
         JsonInput.Expect(root, "mode", "3D", "$");
         string id = JsonInput.String(root, "sceneId", "$");
         var bounds = JsonInput.Object(root, "bounds", "$");
@@ -34,12 +33,13 @@ public sealed class SceneJsonReader3D
                 JsonInput.Number(max, "x", "$.bounds.max"), JsonInput.Number(max, "y", "$.bounds.max"));
         }
         catch (ArgumentException error) { throw new RadarJsonException("$.bounds", error.Message, error); }
-        var (kiiId, buildings) = SceneObjectsJson3D.Read(root);
-        SceneContract2D.ValidatePlacement(root, kiiId);
+        var (roofs, obstacles) = SceneObjectsJson2D.ReadObjects(root, rectangle, spatial: true);
+        static Building3D Convert(SceneObjectsJson2D.Item item) => new(item.Shape, item.Bottom, item.Height);
         try
         {
-            var scene = new Scene3D(rectangle, buildings[0], buildings.Skip(1), ground, top);
-            return new(scene, id, kiiId, root);
+            var scene = new Scene3D(rectangle, Convert(roofs[0]), obstacles.Select(Convert), ground, top,
+                roofs.Skip(1).Select(Convert));
+            return new(scene, id, roofs[0].Shape.ObjectId!, root);
         }
         catch (ArgumentException error) { throw new RadarJsonException("$", error.Message, error); }
     }

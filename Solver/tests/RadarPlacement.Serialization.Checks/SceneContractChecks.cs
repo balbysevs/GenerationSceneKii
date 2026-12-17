@@ -26,6 +26,24 @@ internal static class SceneContractChecks
         Require(Read(root.ToJsonString()).Scene.Obstacles.Count == 0, "Допустимая сцена без помех отклонена.");
     }
 
+    internal static void CheckMultipleRoofs()
+    {
+        var root = SceneNode();
+        root["schemaVersion"] = "1.1";
+        Objects(root)[1]!["type"] = "kii";
+        var zone = Zone(root).DeepClone();
+        zone["id"] = "new-roof";
+        zone["objectId"] = Objects(root)[1]!["id"]!.DeepClone();
+        root["radarPlacementZones"]!.AsArray().Insert(0, zone);
+        var source = Read(root.ToJsonString());
+        var result = Solve(source, Settings(10) with { Discretization = new() { CandidateStep = 2000, CoverageStep = 1000 } });
+        using var output = JsonDocument.Parse(new ResultJsonWriter2D().Serialize(source, result));
+        var ids = output.RootElement.GetProperty("radars").EnumerateArray().Select(r => r.GetProperty("objectId").GetString()).ToHashSet();
+        Require(ids.SetEquals(source.Scene.Roofs.Select(r => r.ObjectId)), "Потеряны ссылки на здания.");
+        zone["objectId"] = source.KiiObjectId;
+        Throws<RadarJsonException>(() => Read(root.ToJsonString()));
+    }
+
     /// <summary>Проверяет отклонение неподдерживаемой версии, режима 3D и лишнего КИИ.</summary>
     internal static void CheckUnsupportedScenes()
     {

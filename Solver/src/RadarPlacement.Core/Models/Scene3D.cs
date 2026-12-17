@@ -2,7 +2,7 @@ using RadarPlacement.Core.Geometry;
 
 namespace RadarPlacement.Core.Models;
 
-/// <summary>Один прямоугольный КИИ и помехи на плоской земле. Null сверху означает бесконечное небо.</summary>
+/// <summary>КИИ и помехи на плоской земле. Null сверху означает бесконечное небо.</summary>
 public sealed class Scene3D
 {
     private Scene3D? _openSky;
@@ -13,13 +13,18 @@ public sealed class Scene3D
     /// <summary>Верхняя граница наблюдения, null для бесконечной высоты.</summary>
     public double? UpperElevation { get; }
     /// <summary>КИИ с доступным периметром крыши и её центром.</summary>
-    public Building3D CriticalInfrastructure { get; }
+    public Building3D CriticalInfrastructure => Roofs[0];
+    /// <summary>Крыши КИИ в порядке входной сцены.</summary>
+    public IReadOnlyList<Building3D> Roofs { get; }
+    internal BuildingIndex Index { get; }
+    private readonly Building3D[] _buildings;
     /// <summary>Непрозрачные здания.</summary>
     public IReadOnlyList<Building3D> Obstacles { get; }
 
     /// <summary>Проверяет здания и границы, копируя список помех.</summary>
     public Scene3D(Rectangle2D bounds, Building3D criticalInfrastructure,
-        IEnumerable<Building3D>? obstacles = null, double groundElevation = 0, double? upperElevation = null)
+        IEnumerable<Building3D>? obstacles = null, double groundElevation = 0, double? upperElevation = null,
+        IEnumerable<Building3D>? additionalRoofs = null)
     {
         ArgumentNullException.ThrowIfNull(bounds);
         ArgumentNullException.ThrowIfNull(criticalInfrastructure);
@@ -27,21 +32,18 @@ public sealed class Scene3D
             (!double.IsFinite(top) || top <= groundElevation || !double.IsFinite(top - groundElevation)))
             throw new ArgumentException("Некорректные вертикальные границы сцены.");
         Building3D[] copy = (obstacles ?? Array.Empty<Building3D>()).ToArray();
-        // Проверки оснований переиспользуют правила 2D, в том числе касания и пересечения.
-        var footprints = new Rectangle2D[copy.Length];
-        for (int i = 0; i < copy.Length; i++)
+        var roofs = (additionalRoofs ?? Array.Empty<Building3D>()).Prepend(criticalInfrastructure).ToArray();
+        var all = roofs.Concat(copy).ToArray();
+        foreach (var building in all)
         {
-            Building3D obstacle = copy[i] ?? throw new ArgumentException("Помеха отсутствует.");
-            footprints[i] = obstacle.Footprint;
-        }
-        _ = new Scene2D(bounds, criticalInfrastructure.Footprint, footprints);
-
-        ValidateBuildingElevation(criticalInfrastructure, groundElevation, upperElevation);
-        foreach (Building3D building in copy)
+            ArgumentNullException.ThrowIfNull(building);
             ValidateBuildingElevation(building, groundElevation, upperElevation);
-
+        }
+        Index = new Scene2D(bounds, criticalInfrastructure.Footprint, copy.Select(o => o.Footprint),
+            roofs.Skip(1).Select(o => o.Footprint)).Index;
+        _buildings = all;
         Bounds = bounds;
-        CriticalInfrastructure = criticalInfrastructure;
+        Roofs = Array.AsReadOnly(roofs);
         Obstacles = Array.AsReadOnly(copy);
         GroundElevation = groundElevation;
         UpperElevation = upperElevation;
@@ -51,7 +53,9 @@ public sealed class Scene3D
     {
         Bounds = source.Bounds;
         GroundElevation = source.GroundElevation;
-        CriticalInfrastructure = source.CriticalInfrastructure;
+        Roofs = source.Roofs;
+        Index = source.Index;
+        _buildings = source._buildings;
         Obstacles = source.Obstacles;
     }
 
@@ -62,8 +66,8 @@ public sealed class Scene3D
 
     private static void ValidateBuildingElevation(Building3D building, double ground, double? ceiling)
     {
-        if (building.BaseElevation != ground)
-            throw new ArgumentException("В этой модели все здания стоят на общей плоской земле.");
+        if (building.BaseElevation < ground)
+            throw new ArgumentException("Основание здания ниже отметки земли.");
         if (ceiling.HasValue && building.RoofElevation > ceiling.Value)
             throw new ArgumentException("Здание выходит за верхнюю границу сцены.");
     }
@@ -72,9 +76,7 @@ public sealed class Scene3D
     public bool IsObservable(Point3D point)
     {
         if (!Bounds.Contains(point.Horizontal) || point.Z < GroundElevation || point.Z > UpperElevation ||
-            CriticalInfrastructure.Contains(point)) return false;
-        for (int i = 0; i < Obstacles.Count; i++)
-            if (Obstacles[i].Contains(point)) return false;
+            Index.Contains(point.Horizontal, point.Z, _buildings)) return false;
         return true;
     }
 }

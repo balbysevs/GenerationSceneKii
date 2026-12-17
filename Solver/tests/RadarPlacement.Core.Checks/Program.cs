@@ -3,6 +3,7 @@
 // При первом упавшем сценарии печатается ошибка; остальные сценарии всё равно выполняются.
 var checks = new (string Name, Action Run)[]
 {
+    ("Контуры, дворы и крыши разной высоты", SpatialGeometryChecks.MultipleRoofs),
     ("3D: пространственная видимость и касания", SpatialGeometryChecks.Visibility),
     ("3D: геометрия и ограничения параметров", SpatialGeometryChecks.Validation),
     ("3D: кандидаты на крыше и высоты вышек", SpatialGeometryChecks.Candidates),

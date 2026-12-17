@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using Avalonia;
 
@@ -27,6 +28,17 @@ internal static class PolygonClip
             previousDistance = distance;
         }
         return clipped;
+    }
+
+    internal static IEnumerable<Point[]> Rings(RadarPlacement.Core.Geometry.Footprint2D footprint)
+    {
+        if (footprint.Polygon is not { } polygon)
+        {
+            yield return RectangleCorners(footprint.MinX, footprint.MinY, footprint.MaxX, footprint.MaxY);
+            yield break;
+        }
+        foreach (var ring in polygon.Holes.Prepend(polygon.Outer))
+            yield return ring.Select(p => new Point(p.X, p.Y)).ToArray();
     }
 
     public static Point[] RectangleCorners(double minX, double minY, double maxX, double maxY) =>

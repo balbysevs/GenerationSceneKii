@@ -63,6 +63,6 @@ internal static class ExecutionChecks
         var result = Solve(Example());
         Throws<NotSupportedException>(() => ((IList<PlacedRadar2D>)result.Radars).Clear());
         Throws<NotSupportedException>(() => ((IList<Point2D>)result.CandidatePositions).Clear());
-        Throws<NotSupportedException>(() => ((IList<Rectangle2D>)result.Scene.Obstacles).Clear());
+        Throws<NotSupportedException>(() => ((IList<Footprint2D>)result.Scene.Obstacles).Clear());
     }
 }

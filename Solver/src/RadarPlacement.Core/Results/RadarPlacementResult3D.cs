@@ -9,7 +9,11 @@ namespace RadarPlacement.Core.Results;
 /// <param name="Radius">Радиус сферического обзора.</param>
 /// <param name="TowerHeight">Высота над точкой крыши.</param>
 /// <param name="TowerCost">Стоимость вышки в рублях.</param>
-public sealed record PlacedRadar3D(Point3D Position, double Radius, double TowerHeight, decimal TowerCost);
+public sealed record PlacedRadar3D(Point3D Position, double Radius, double TowerHeight, decimal TowerCost)
+{
+    /// <summary>Индекс крыши в списке КИИ сцены.</summary>
+    public int RoofIndex { get; init; }
+}
 
 /// <summary>Доказанный максимум покрытия выбранной объёмной дискретной модели.</summary>
 public sealed class RadarPlacementResult3D

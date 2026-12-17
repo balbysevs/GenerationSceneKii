@@ -7,7 +7,11 @@ namespace RadarPlacement.Core.Results;
 /// <summary>Один установленный радар. Высота и стоимость вышки в двумерной модели отсутствуют.</summary>
 /// <param name="Position">Горизонтальные координаты установки.</param>
 /// <param name="Radius">Радиус действия в метрах.</param>
-public sealed record PlacedRadar2D(Point2D Position, double Radius);
+public sealed record PlacedRadar2D(Point2D Position, double Radius)
+{
+    /// <summary>Индекс крыши в списке КИИ сцены.</summary>
+    public int RoofIndex { get; init; }
+}
 
 /// <summary>
 /// Успешный результат точной оптимизации дискретной модели.

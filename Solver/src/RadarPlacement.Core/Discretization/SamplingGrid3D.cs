@@ -28,7 +28,7 @@ internal sealed class SamplingGrid3D
         Scene = scene;
         // Выше самой высокой допустимой установки плюс радиус не видит ни один кандидат.
         // Отбрасываем только заведомо недостижимый воздух, не уменьшая максимум покрытия.
-        UpperElevation = scene.UpperElevation ?? scene.CriticalInfrastructure.RoofElevation + SpatialSettings.MaximumTowerHeight + radius;
+        UpperElevation = scene.UpperElevation ?? scene.Roofs.Max(r => r.RoofElevation) + SpatialSettings.MaximumTowerHeight + radius;
         double height = UpperElevation - scene.GroundElevation;
         if (!double.IsFinite(UpperElevation) || !double.IsFinite(height) || height <= 0)
             throw new ArgumentException("Расчётная высота выходит за диапазон double.");

@@ -35,15 +35,27 @@ internal static class SceneContract2D
     }
 
     /// <summary>Проверяет, что зона установки относится к крыше КИИ и разрешает её внешний край и центр.</summary>
-    internal static void ValidatePlacement(JsonElement root, string kiiId)
+    internal static void ValidatePlacement(JsonElement root, IEnumerable<string> ids)
     {
         var zones = JsonInput.Array(root, "radarPlacementZones", "$");
-        const string path = "$.radarPlacementZones[0]";
-        if (zones.GetArrayLength() != 1)
-            throw new RadarJsonException("$.radarPlacementZones", "Для одного КИИ требуется ровно одна зона размещения.");
-        var zone = zones[0];
-        JsonInput.String(zone, "id", path);
-        JsonInput.Expect(zone, "objectId", kiiId, path);
+        var zoneIds = new HashSet<string>(StringComparer.Ordinal);
+        var remaining = ids.ToHashSet(StringComparer.Ordinal);
+        if (zones.GetArrayLength() != remaining.Count)
+            throw new RadarJsonException("$.radarPlacementZones", "Для каждого КИИ требуется одна зона размещения.");
+        for (int i = 0; i < zones.GetArrayLength(); i++)
+        {
+            var zone = zones[i];
+            string path = $"$.radarPlacementZones[{i}]";
+            if (!zoneIds.Add(JsonInput.String(zone, "id", path)))
+                throw new RadarJsonException(path + ".id", "Повторный идентификатор зоны.");
+            if (!remaining.Remove(JsonInput.String(zone, "objectId", path)))
+                throw new RadarJsonException(path + ".objectId", "Неизвестный или повторный КИИ.");
+            ValidateZone(zone, path);
+        }
+    }
+
+    private static void ValidateZone(JsonElement zone, string path)
+    {
         JsonInput.Expect(zone, "surface", "roof", path);
         var positions = JsonInput.Array(zone, "allowedPositions", path);
         // Ядро всегда рассматривает и периметр, и центр. Нельзя молча проигнорировать

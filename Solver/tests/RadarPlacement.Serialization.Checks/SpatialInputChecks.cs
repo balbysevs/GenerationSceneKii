@@ -28,7 +28,7 @@ internal static class SpatialInputChecks
         Throws<RadarJsonException>(() => reader.Parse(node.ToJsonString()));
         node = SpatialJsonFixtures.Node();
         node["objects"]![0]!["geometry"]!["footprint"]!["outer"]![1]!["y"] = 4567;
-        Throws<RadarJsonException>(() => reader.Parse(node.ToJsonString()));
+        Require(reader.Parse(node.ToJsonString()).Scene.Roofs[0].Footprint.Polygon != null, "Потерян наклон крыши.");
     }
 
     /// <summary>Проверяет запись, чтение, точную цену Decimal и диагностику параметров 3D.</summary>

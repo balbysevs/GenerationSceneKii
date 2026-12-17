@@ -54,9 +54,20 @@ internal static class SpatialRadioShadows
         var hidden = new CombinedGeometry(GeometryCombineMode.Exclude, shaded, visible);
         var clipped = new CombinedGeometry(GeometryCombineMode.Intersect, hidden, new RectangleGeometry(ToRect(scene.Bounds)));
         var buildings = new GeometryGroup { FillRule = FillRule.NonZero };
-        foreach (var building in scene.Obstacles.Prepend(scene.CriticalInfrastructure))
+        foreach (var building in scene.Obstacles.Concat(scene.Roofs))
             if (elevation >= building.BaseElevation && elevation <= building.RoofElevation)
-                buildings.Children.Add(new RectangleGeometry(ToRect(building.Footprint)));
+            {
+                var outline = new StreamGeometry();
+                using var path = outline.Open();
+                path.SetFillRule(FillRule.EvenOdd);
+                foreach (var ring in PolygonClip.Rings(building.Footprint))
+                {
+                    path.BeginFigure(ring[0], true);
+                    for (int i = 1; i < ring.Length; i++) path.LineTo(ring[i]);
+                    path.EndFigure(true);
+                }
+                buildings.Children.Add(outline);
+            }
         return buildings.Children.Count == 0 ? clipped : new CombinedGeometry(GeometryCombineMode.Exclude, clipped, buildings);
     }
 
@@ -73,7 +84,7 @@ internal static class SpatialRadioShadows
             if (length == 0) continue;
             direction /= length;
 
-            Point[] corners = PolygonClip.RectangleCorners(bounds.MinX, bounds.MinY, bounds.MaxX, bounds.MaxY);
+            foreach (var corners in PolygonClip.Rings(bounds))
             for (int i = 0; i < corners.Length; i++)
             {
                 Point start = corners[i];
@@ -94,7 +105,7 @@ internal static class SpatialRadioShadows
     private static Geometry Join(Geometry? first, Geometry second) => first is null
         ? second : new CombinedGeometry(GeometryCombineMode.Union, first, second);
 
-    private static Rect ToRect(Rectangle2D bounds) => new(bounds.MinX, bounds.MinY, bounds.Width, bounds.Height);
+    private static Rect ToRect(Footprint2D bounds) => new(bounds.MinX, bounds.MinY, bounds.Width, bounds.Height);
 
     internal readonly record struct ShadowWedge(Point Start, Point End, Vector Direction, double Ground, double Roof)
     {

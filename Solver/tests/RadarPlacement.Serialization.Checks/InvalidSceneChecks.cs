@@ -6,11 +6,12 @@ using static JsonFixtures;
 
 internal static class InvalidSceneChecks
 {
-    /// <summary>Проверяет отклонение повёрнутых, самопересекающихся и других неподдерживаемых контуров.</summary>
+    /// <summary>Проверяет поддержку наклонных рёбер и отклонение некорректных контуров.</summary>
     internal static void CheckInvalidGeometry()
     {
         const string path = "$.objects[0].geometry.footprint.outer";
-        BadScene(r => Outer(r)[0]!["x"] = 4700, path);
+        Require(Read(Changed(r => Outer(r)[0]!["x"] = 4700)).Scene.CriticalInfrastructure.Polygon != null,
+            "Наклонное ребро должно сохраниться.");
         BadScene(r => Geometry(r)["footprint"]!["holes"] = JsonNode.Parse("[[{\"x\":4700,\"y\":4700}]]"), "$.objects[0].geometry.footprint.holes");
         BadScene(r => Outer(r).Add(Outer(r)[0]!.DeepClone()), path);
         BadScene(r => Outer(r)[1] = Outer(r)[0]!.DeepClone(), path);

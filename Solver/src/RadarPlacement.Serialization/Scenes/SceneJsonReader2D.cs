@@ -5,29 +5,34 @@ using RadarPlacement.Serialization.Internal;
 namespace RadarPlacement.Serialization;
 
 /// <summary>
-/// Читает формат экспорта генератора schemaVersion 1.0: один КИИ, режим 2D,
-/// прямоугольники вдоль осей, без внутренних контуров. Не использует код первой команды.
+/// Читает планы генератора версий 1.0 и 1.1.
 /// Неизвестные дополнительные поля сохраняет, известные ограничения проверяет строго.
 /// </summary>
 public sealed class SceneJsonReader2D
 {
     /// <summary>Разбирает строку JSON и возвращает документ вместе с моделью ядра.</summary>
-    public SceneDocument2D Parse(string json, JsonReadLimits? limits = null) =>
-        ParseDocument(StrictJsonDocument.Parse(json, limits));
+    public SceneDocument2D Parse(string json, JsonReadLimits? limits = null)
+        => ParseDocument(StrictJsonDocument.Parse(json, limits));
 
     internal SceneDocument2D ParseDocument(JsonElement root)
     {
         JsonInput.Kind(root, JsonValueKind.Object, "$");
         if (root.TryGetProperty("radars", out _) || root.TryGetProperty("solver", out _))
             throw new RadarJsonException("$", "Это документ результата. Загрузите исходную сцену генератора.");
-        JsonInput.Expect(root, "schemaVersion", "1.0", "$");
         JsonInput.Expect(root, "mode", "2D", "$");
         string sceneId = JsonInput.String(root, "sceneId", "$");
         SceneContract2D.ValidateConventions(root);
         var bounds = SceneGeometryJson2D.ReadBounds(root);
-        var (kii, kiiId, obstacles) = SceneObjectsJson2D.ReadObjects(root, bounds);
-        SceneContract2D.ValidatePlacement(root, kiiId);
-        return new(new Scene2D(bounds, kii, obstacles), sceneId, kiiId, root);
+        var (roofs, obstacles) = SceneObjectsJson2D.ReadObjects(root, bounds, spatial: false);
+        try
+        {
+            return new(new Scene2D(bounds, roofs[0].Shape, obstacles.Select(o => o.Shape),
+                roofs.Skip(1).Select(o => o.Shape)), sceneId, roofs[0].Shape.ObjectId!, root);
+        }
+        catch (ArgumentException error)
+        {
+            throw new RadarJsonException(error.ParamName is { } p ? "$." + p : "$", error.Message, error);
+        }
     }
 
     /// <summary>Синхронно читает UTF-8-файл. Для оконного приложения предпочтительнее LoadAsync.</summary>

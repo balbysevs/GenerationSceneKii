@@ -25,22 +25,17 @@ public static class Visibility2D
 
     // Внутренняя версия не проверяет принадлежность цели свободной территории:
     // оптимизатор уже один раз проверил это при построении сетки.
-    /// <summary>Для заведомо свободной цели проверяет дальность и пересечения луча с помехами.</summary>
     internal static bool IsVisibleUnchecked(Scene2D scene, Point2D radar, Point2D target, double radius)
     {
         if (radar.DistanceTo(target) > radius)
             return false;
-        foreach (var obstacle in scene.Obstacles)
-            if (BlocksSegment(obstacle, radar, target))
-                return false;
-        return true;
+        return !scene.Index.Blocks(new(radar.X, radar.Y, 0), new(target.X, target.Y, 0));
     }
 
     // Отрезок задаём параметрически: P(t) = start + t * (end - start), 0 <= t <= 1.
     // Для каждой оси находим интервал t, в котором P лежит между сторонами прямоугольника.
     // Пересечение интервалов даёт часть луча внутри непрозрачного объекта (метод отсечений).
-    /// <summary>Определяет, касается ли луч прямоугольной помехи после выхода из начальной точки.</summary>
-    private static bool BlocksSegment(Rectangle2D rectangle, Point2D start, Point2D end)
+    internal static bool BlocksSegment(Footprint2D rectangle, Point2D start, Point2D end)
     {
         double enter = 0;
         double exit = 1;
@@ -50,11 +45,10 @@ public static class Visibility2D
 
         // Если радар касается помехи и смотрит от неё, единственная общая точка — t = 0.
         // Она не закрывает обзор. Проход по самой границе на ненулевую длину закрывает.
-        return exit > 0 && enter <= exit;
+        return rectangle.Blocks(start.X, start.Y, end.X - start.X, end.Y - start.Y, enter, exit);
     }
 
-    /// <summary>Сужает интервал параметра отрезка по границам одной оси и сообщает, осталось ли пересечение.</summary>
-    private static bool ClipAxis(double start, double direction, double min, double max,
+    internal static bool ClipAxis(double start, double direction, double min, double max,
         ref double enter, ref double exit)
     {
         // Параллельный оси луч либо совсем не входит в полосу, либо остаётся в ней.

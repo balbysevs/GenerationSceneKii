@@ -9,7 +9,7 @@ namespace RadarPlacement.Core;
 
 /// <summary>
 /// Основная точка входа ядра: подготовка конечной модели, расчёт видимости и точная оптимизация.
-/// Не читает файлы, не печатает в консоль, не использует Avalonia и не зависит от генератора сцен.
+/// Не читает файлы, не печатает в консоль, не использует Avalonia.
 /// Экземпляр не хранит состояние расчёта; независимые вызовы могут выполняться параллельно.
 /// </summary>
 public sealed class RadarPlacementSolver2D : IRadarPlacementSolver2D
@@ -19,7 +19,7 @@ public sealed class RadarPlacementSolver2D : IRadarPlacementSolver2D
     /// Каждая ячейка имеет одинаковую площадь, поэтому это также максимум дискретной площади.
     /// Область КИИ не наблюдается, но КИИ не перекрывает видимость остальной сцены.
     /// </summary>
-    /// <param name="scene">Проверенная неизменяемая сцена с одним прямоугольным КИИ.</param>
+    /// <param name="scene">Проверенная неизменяемая сцена с крышами КИИ.</param>
     /// <param name="radarSettings">Число радаров и общий радиус.</param>
     /// <param name="discretization">Шаги и лимиты; null использует значения по умолчанию.</param>
     /// <param name="progress">Необязательный получатель стадий и промежуточных показателей.</param>
@@ -43,8 +43,10 @@ public sealed class RadarPlacementSolver2D : IRadarPlacementSolver2D
         settings.Validate();
         cancellationToken.ThrowIfCancellationRequested();
 
-        IReadOnlyList<Point2D> candidates = CandidatePositionGenerator2D.Generate(scene.CriticalInfrastructure,
+        var positions = CandidatePositionGenerator2D.GenerateAll(scene.Roofs,
             settings.CandidateStep, settings.MaxCandidatePositions);
+        IReadOnlyList<Point2D> candidates = positions.Select(p => p.Point).ToArray();
+        var owners = positions.Select(p => p.Roof).ToArray();
         progress?.Report(new SolverProgress2D(SolverPhase2D.PreparingGrid, 0, candidates.Count, 0, 0));
         var grid = new SamplingGrid2D(scene, settings, candidates.Count, radarSettings.RadarCount, cancellationToken);
 
@@ -59,7 +61,7 @@ public sealed class RadarPlacementSolver2D : IRadarPlacementSolver2D
                 new SolverProgress2D(SolverPhase2D.Searching, candidates.Count, candidates.Count, visited, best)));
         SearchResult searchResult = search.Run();
 
-        RadarPlacementResult2D result = CreateResult(scene, radarSettings, settings, candidates, grid, masks, searchResult);
+        RadarPlacementResult2D result = CreateResult(scene, radarSettings, settings, candidates, owners, grid, masks, searchResult);
         cancellationToken.ThrowIfCancellationRequested();
         progress?.Report(new SolverProgress2D(SolverPhase2D.Completed, candidates.Count, candidates.Count,
             searchResult.VisitedNodes, searchResult.CoveredCount));
@@ -68,7 +70,7 @@ public sealed class RadarPlacementSolver2D : IRadarPlacementSolver2D
 
     /// <summary>Собирает установки и карты покрытия по выбранным индексам, повторяя позиции при нехватке кандидатов.</summary>
     private static RadarPlacementResult2D CreateResult(Scene2D scene, RadarSettings2D radarSettings,
-        DiscretizationSettings2D settings, IReadOnlyList<Point2D> candidates, SamplingGrid2D grid,
+        DiscretizationSettings2D settings, IReadOnlyList<Point2D> candidates, IReadOnlyList<int> owners, SamplingGrid2D grid,
         ulong[][] masks, SearchResult search)
     {
         var radars = new PlacedRadar2D[radarSettings.RadarCount];
@@ -78,7 +80,7 @@ public sealed class RadarPlacementSolver2D : IRadarPlacementSolver2D
         for (int i = 0; i < radars.Length; i++)
         {
             int candidate = search.Indices[i % search.Indices.Length];
-            radars[i] = new PlacedRadar2D(candidates[candidate], radarSettings.Radius);
+            radars[i] = new PlacedRadar2D(candidates[candidate], radarSettings.Radius) { RoofIndex = owners[candidate] };
             selectedMasks[i] = masks[candidate];
             CoverageMask.UnionInto(combined, masks[candidate], combined);
         }
