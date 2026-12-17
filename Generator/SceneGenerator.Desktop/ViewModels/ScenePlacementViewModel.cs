@@ -94,7 +94,7 @@ public partial class ScenePlacementViewModel : ViewModelBase
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
     [NotifyPropertyChangedFor(nameof(HasResult), nameof(HasExportableResults), nameof(ResultSummary), nameof(PlanarPlacement), nameof(SpatialPlacement),
-        nameof(RadarOptions), nameof(RadarDetails))]
+        nameof(RadarOptions), nameof(RadarDetails), nameof(SpatialRadioShadowSourceCount))]
     private ScenePlacement? _placement;
 
     [ObservableProperty]
@@ -119,6 +119,8 @@ public partial class ScenePlacementViewModel : ViewModelBase
     public IReadOnlyList<string> RadarOptions => new[] { "Все радары" }
         .Concat(Enumerable.Range(1, PlanarPlacement?.Result.Radars.Count ?? SpatialPlacement?.Result.Radars.Count ?? 0)
             .Select(number => $"Радар {number}")).ToArray();
+
+    public int SpatialRadioShadowSourceCount => SpatialPlacement?.Result.Radars.Count ?? 0;
 
     partial void OnPlacementChanged(ScenePlacement? value) => SelectedRadarIndex = 0;
 

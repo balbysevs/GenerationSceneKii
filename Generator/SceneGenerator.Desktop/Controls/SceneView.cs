@@ -60,6 +60,10 @@ public class SceneView : Control
         AvaloniaProperty.Register<SceneView, bool>(nameof(ShowShadowSlice));
     public static readonly StyledProperty<bool> ShowRadioShadowsProperty =
         AvaloniaProperty.Register<SceneView, bool>(nameof(ShowRadioShadows), true);
+    public static readonly StyledProperty<int> RadioShadowSourceCountProperty =
+        AvaloniaProperty.Register<SceneView, int>(nameof(RadioShadowSourceCount));
+    public static readonly DirectProperty<SceneView, bool> IsRadioShadowOverviewRestrictedProperty =
+        AvaloniaProperty.RegisterDirect<SceneView, bool>(nameof(IsRadioShadowOverviewRestricted), view => view.IsRadioShadowOverviewRestricted);
     public static readonly StyledProperty<double> ShadowHeightProperty =
         AvaloniaProperty.Register<SceneView, double>(nameof(ShadowHeight), 0,
             validate: height => double.IsFinite(height) && height >= 0);
@@ -88,6 +92,10 @@ public class SceneView : Control
     public bool ShowShadowSlice { get => GetValue(ShowShadowSliceProperty); set => SetValue(ShowShadowSliceProperty, value); }
     public bool HasVolumetricShadows => _shadowVolume is { Triangles.Length: > 0 };
     public bool ShowRadioShadows { get => GetValue(ShowRadioShadowsProperty); set => SetValue(ShowRadioShadowsProperty, value); }
+    public int RadioShadowSourceCount { get => GetValue(RadioShadowSourceCountProperty); set => SetValue(RadioShadowSourceCountProperty, value); }
+    private bool _isRadioShadowOverviewRestricted;
+    public bool IsRadioShadowOverviewRestricted => _isRadioShadowOverviewRestricted;
+    public bool RadioShadowOverlayEnabled => ShowRadioShadows && !IsRadioShadowOverviewRestricted;
     public double ShadowHeight { get => GetValue(ShadowHeightProperty); set => SetValue(ShadowHeightProperty, value); }
     public bool HasShadowSlice => _hasShadowSlice;
     public string CoverageLabel => _coverageLabel;
@@ -150,7 +158,8 @@ public class SceneView : Control
     {
         AffectsRender<SceneView>(SceneProperty, PlacementProperty, SpatialPlacementProperty, KiiBrushProperty, ObstacleBrushProperty,
             GridBrushProperty, TextBrushProperty, InfoBackgroundProperty, BoundsProperty, Show3DProperty, HeightScaleIndexProperty,
-            ShowRadioShadowsProperty, ShowCoverageVolumeProperty, ShowShadowSliceProperty, ShadowHeightProperty, SelectedRadarIndexProperty);
+            ShowRadioShadowsProperty, ShowCoverageVolumeProperty, ShowShadowSliceProperty, ShadowHeightProperty,
+            SelectedRadarIndexProperty, RadioShadowSourceCountProperty);
     }
 
     public void ZoomIn() => ZoomAt(PlotCenter(), 1.4);
@@ -175,6 +184,9 @@ public class SceneView : Control
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
+        if (change.Property == RadioShadowSourceCountProperty || change.Property == SelectedRadarIndexProperty)
+            SetAndRaise(IsRadioShadowOverviewRestrictedProperty, ref _isRadioShadowOverviewRestricted,
+                RadioShadowSourceCount > 1 && SelectedRadarIndex <= 0);
         if (change.Property == OnlyKiiProperty)
         {
             _mapLayer.Invalidate();
@@ -564,14 +576,14 @@ public class SceneView : Control
     {
         var result = OnlyKii ? null : GetSpatialResult();
         if (result is not null && ShowCoverageVolume) _coverageSurface ??= SpatialCoverageSurface.Create(result, RadarIndex);
-        if (result is not null && ShowRadioShadows && !_shadowVolumeReady)
+        if (result is not null && RadioShadowOverlayEnabled && !_shadowVolumeReady)
         {
             _shadowVolume = SpatialShadowVolume.Create(result, RadarIndex);
             _shadowVolumeReady = true;
         }
         _renderer3D.Update(Scene!, projection, BrushColor(KiiBrush, Colors.DodgerBlue),
             BrushColor(ObstacleBrush, Colors.Gray), result is not null && ShowCoverageVolume ? _coverageSurface : null,
-            result is not null && ShowRadioShadows ? _shadowVolume : null, OnlyKii);
+            result is not null && RadioShadowOverlayEnabled ? _shadowVolume : null, OnlyKii);
     }
 
     private static Color BrushColor(IBrush brush, Color fallback) => brush is ISolidColorBrush solid

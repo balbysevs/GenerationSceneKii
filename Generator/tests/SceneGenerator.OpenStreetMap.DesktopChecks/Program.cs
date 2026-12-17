@@ -47,7 +47,13 @@ var builder=(AppBuilder)factory.Invoke(null,null)!;
 builder.AfterSetup(_=>{
  var desktop=(IClassicDesktopStyleApplicationLifetime)Application.Current!.ApplicationLifetime!;
  desktop.Startup+=(_,_)=>Dispatcher.UIThread.Post(async()=>{
-  try{await Run(desktop);}
+  try
+  {
+   if (args.Contains("--overlay-ui-only"))
+    await OverlayPresentationChecks.RunAsync((MainWindow)desktop.MainWindow!, Check, artifacts);
+   else
+    await Run(desktop);
+  }
   catch(Exception e){failures.Add(e.ToString());}
   finally{
    string result=JsonSerializer.Serialize(new{checks,failures},new JsonSerializerOptions{WriteIndented=true});

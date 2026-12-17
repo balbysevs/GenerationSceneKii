@@ -288,8 +288,10 @@
                                 <CheckBox Content="{Binding #SceneViewport.CoverageLabel}" Margin="0,0,10,0"
                                           ToolTip.Tip="Без верхней границы показаны полусферы дальности. Объём в отчёте рассчитан по сетке с учётом помех."
                                           IsChecked="{Binding #SceneViewport.ShowCoverageVolume, Mode=TwoWay}" />
-                                <CheckBox Margin="0,0,10,0" IsChecked="{Binding #SceneViewport.ShowRadioShadows, Mode=TwoWay}"
-                                          ToolTip.Tip="В общем виде показаны клинья всех радаров. На срезе показаны области, скрытые от всех радаров в радиусе действия.">
+                                <CheckBox x:Name="RadioShadowToggle" Margin="0,0,10,0"
+                                          IsChecked="{Binding #SceneViewport.ShowRadioShadows, Mode=TwoWay}"
+                                          IsEnabled="{Binding !#SceneViewport.IsRadioShadowOverviewRestricted}"
+                                          ToolTip.Tip="В общем виде для нескольких источников слой недоступен. Срез настраивается отдельно.">
                                     <StackPanel Orientation="Horizontal" Spacing="5">
                                         <Border Width="8" Height="8" CornerRadius="2" Background="#B96F43" VerticalAlignment="Center" />
                                         <TextBlock Text="Радиотени 3D" />
@@ -297,6 +299,10 @@
                                 </CheckBox>
                                 <CheckBox Content="Срез" IsChecked="{Binding #SceneViewport.ShowShadowSlice, Mode=TwoWay}" />
                             </WrapPanel>
+                            <TextBlock x:Name="RadioShadowOverviewHint" FontSize="12"
+                                       Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"
+                                       IsVisible="{Binding #SceneViewport.IsRadioShadowOverviewRestricted}"
+                                       Text="Радиотени 3D скрыты в общем виде для нескольких источников." />
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8"
                                   IsVisible="{Binding #SceneViewport.ShowShadowSlice}">
                                 <Slider Minimum="0" Maximum="{Binding #SceneViewport.ShadowHeightLimit}"
@@ -312,6 +318,7 @@
                                         Placement="{Binding RadarPlacement.PlanarPlacement}"
                                         SpatialPlacement="{Binding RadarPlacement.SpatialPlacement}"
                                         SelectedRadarIndex="{Binding RadarPlacement.SelectedRadarIndex}"
+                                        RadioShadowSourceCount="{Binding RadarPlacement.SpatialRadioShadowSourceCount}"
                                         KiiBrush="{DynamicResource AppAccent}"
                                         ObstacleBrush="{DynamicResource SceneObstacleBrush}"
                                         GridBrush="{DynamicResource SceneGridBrush}"
