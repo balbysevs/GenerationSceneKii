@@ -89,7 +89,7 @@ internal static class OverlayPresentationChecks
         viewport.SetCurrentValue(SceneView.ShadowHeightProperty, z);
         var camera = new SceneProjection3D(renderScene, new Rect(0, 0, 400, 300), 1, default, 0, 76, 1);
         const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
-        typeof(SceneView).GetMethod("UpdateRenderer3D", Private)!.Invoke(viewport, [camera]);
+        typeof(SceneView).GetMethod("UpdateRenderer3D", Private)!.Invoke(viewport, [camera, false]);
         var renderer = (Scene3DRenderer)typeof(SceneView).GetField("_renderer3D", Private)!.GetValue(viewport)!;
         check(viewport.ShadowHeightLimit >= z && viewport.HasVolumetricShadows &&
             (double)typeof(Scene3DRenderer).GetField("_sliceElevation", Private)!.GetValue(renderer)! == z,

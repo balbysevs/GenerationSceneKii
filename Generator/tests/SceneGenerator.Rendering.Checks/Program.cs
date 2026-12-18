@@ -199,6 +199,32 @@ view.FitScene();Press(new Point(400,300),MouseButton.Left);view.FitScene();Check
 view.Show3D=false;initialScreen=Screen(view,800,500,45);
 Press(new Point(300,300),MouseButton.Left);Move(new Point(320,315),RawInputModifiers.LeftMouseButton);shiftedScreen=Screen(view,800,500,45);
 Near(shiftedScreen.X-initialScreen.X,20,"2D left drag pans X");Near(shiftedScreen.Y-initialScreen.Y,15,"2D left drag pans Y");Release(new Point(320,315),MouseButton.Left);view.Show3D=true;
+// Для большого города достаточно одного кадра на серию событий мыши.
+// Законченный жест должен вернуть полное разрешение и точное наведение.
+var city=new Scene("city",SceneMode.ThreeD,new Box3D(new Point3D(0,0,0),new Size3D(10000,10000,75)),
+ new SceneObject("central",SceneObjectType.Kii,new Box3D(new Point3D(4800,4800,0),new Size3D(400,400,30))));
+for(int i=0;i<500;i++)
+ city.AddObstacle(new SceneObject($"house-{i}",SceneObjectType.Obstacle,
+  new Box3D(new Point3D(100+i%25*200,100+i/25*200,0),new Size3D(60,40,15))));
+view.Scene=city;
+var frameWidth=renderer.GetType().GetField("_width",BindingFlags.Instance|BindingFlags.NonPublic)!;
+using(var frame=new RenderTargetBitmap(new PixelSize(800,600),new Vector(96,96)))
+foreach(var button in new[]{MouseButton.Left,MouseButton.Right}){
+ view.FitScene();frame.Render(view);
+ int fullWidth=(int)frameWidth.GetValue(renderer)!;
+ var modifiers=button==MouseButton.Left?RawInputModifiers.LeftMouseButton:RawInputModifiers.RightMouseButton;
+ Press(new Point(380,300),button);
+ var start=cachedProjection.GetValue(renderer);
+ Move(new Point(390,300),modifiers);Move(new Point(400,300),modifiers);
+ Check(Equals(start,cachedProjection.GetValue(renderer)),"input does not rasterize a large city during "+button);
+ frame.Render(view);
+ Check(!Equals(start,cachedProjection.GetValue(renderer)) && (int)frameWidth.GetValue(renderer)! < fullWidth,
+  "render uses the latest camera and a smaller buffer during "+button);
+ Release(new Point(400,300),button);frame.Render(view);
+ Check((int)frameWidth.GetValue(renderer)! == fullWidth && view.Coordinates.Length>0,
+  "release restores full resolution and coordinates after "+button);
+ Check(view.FindObjectAt(Screen(view,5000,5000,30))?.Id=="central","KII picking after "+button);
+}
 gestureHost.Content=null;gestureHost.Close();view.Measure(new Size(800,600));view.Arrange(new Rect(0,0,800,600));
 
 

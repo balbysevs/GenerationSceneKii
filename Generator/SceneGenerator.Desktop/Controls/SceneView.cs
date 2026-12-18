@@ -450,7 +450,7 @@ public class SceneView : Control
             context.DrawGeometry(null, new Pen(GridBrush, 1.25), floor);
             using (context.PushOpacity(.8)) DrawGroundGrid(context, scene, projection);
             var placement = GetSpatialResult();
-            UpdateRenderer3D(projection);
+            UpdateRenderer3D(projection, _isRotating || _isPanning);
             context.DrawImage(_renderer3D.GetImage(_hoveredObject), projection.Plot);
             if (placement is not null) DrawSpatialPlacement(context, projection, placement);
         }
@@ -542,7 +542,7 @@ public class SceneView : Control
         return true;
     }
 
-    private void UpdateRenderer3D(SceneProjection3D projection)
+    private void UpdateRenderer3D(SceneProjection3D projection, bool interacting = false)
     {
         var result = OnlyKii ? null : GetSpatialResult();
         if (result is not null && ShowCoverageVolume) _coverageSurface ??= SpatialCoverageSurface.Create(result, RadarIndex);
@@ -557,7 +557,7 @@ public class SceneView : Control
             ? projection.GroundZ + Math.Min(ShadowHeight, ShadowHeightLimit) : null;
         _renderer3D.Update(Scene!, projection, BrushColor(KiiBrush, Colors.DodgerBlue),
             BrushColor(ObstacleBrush, Colors.Gray), result is not null && ShowCoverageVolume ? _coverageSurface : null,
-            result is not null && ShowRadioShadows ? _shadowVolume : null, OnlyKii, zones, slice);
+            result is not null && ShowRadioShadows ? _shadowVolume : null, OnlyKii, zones, slice, interacting);
     }
 
     private static Color BrushColor(IBrush brush, Color fallback) => brush is ISolidColorBrush solid
@@ -725,8 +725,6 @@ public class SceneView : Control
         FlowDirection.LeftToRight, Typeface.Default, 11, TextBrush);
     private void DrawText(DrawingContext context, string value, Point position) => context.DrawText(Text(value), position);
 
-    private bool IsPlain3DView => Is3DActive && Placement is null && SpatialPlacement is null;
-
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
@@ -747,7 +745,9 @@ public class SceneView : Control
             e.Handled = true;
         }
         else UpdateHover(position);
-        if (!IsPlain3DView || (!_isRotating && !_isPanning)) UpdateCoordinates(position);
+        // Поиск точки под курсором требует буфера глубины. Во время жеста
+        // оставляем построение нового кадра циклу отрисовки Avalonia.
+        if (!Is3DActive || (!_isRotating && !_isPanning)) UpdateCoordinates(position);
     }
 
     protected override void OnPointerExited(PointerEventArgs e)
@@ -768,11 +768,11 @@ public class SceneView : Control
         _isPanning = !_isRotating;
         _rotationAnchor = _isRotating && TryGetProjection3D(out var rotationProjection)
             ? Anchor3D(rotationProjection, rotationProjection.Plot.Center) : null;
+        if (Is3DActive) SetAndRaise(CoordinatesProperty, ref _coordinates, "");
         _dragPosition = e.GetPosition(this);
         _dragPointer = e.Pointer;
         e.Pointer.Capture(this);
         Cursor = new Cursor(_isRotating ? StandardCursorType.Hand : StandardCursorType.SizeAll);
-        if (IsPlain3DView) SetAndRaise(CoordinatesProperty, ref _coordinates, "");
         ClearHover();
         e.Handled = true;
     }
@@ -788,7 +788,7 @@ public class SceneView : Control
         Cursor = null;
         Point position = e.GetPosition(this);
         UpdateHover(position);
-        if (IsPlain3DView) UpdateCoordinates(position);
+        if (Is3DActive) UpdateCoordinates(position);
         e.Handled = true;
     }
 
