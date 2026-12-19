@@ -281,6 +281,42 @@ async Task CheckSession()
  var projector = new LocalCoordinateProjector(new() { Length = 10000, Width = 10000 });
  var geo = projector.Unproject(projector.Project(57.657889, 39.84246));
  Check(Math.Abs(geo.Latitude - 57.657889) < 1e-8 && Math.Abs(geo.Longitude - 39.84246) < 1e-8, "WGS84 inverse");
+    // Issue #9: preserve 3D heights after closing in 2D mode.
+    var heightsDir = Path.Combine(temp, "session-heights");
+    var heightsVm = new MainViewModel();
+    await heightsVm.StartSessionAsync(heightsDir);
+    heightsVm.IsThreeD = true;
+    heightsVm.SceneLength = 12600;
+    heightsVm.SceneHeight = 46;
+    heightsVm.KiiHeight = 28;
+    heightsVm.ObstacleMinHeight = 5;
+    heightsVm.ObstacleMaxHeight = 35;
+    await heightsVm.FlushSessionAsync();
+    heightsVm.IsThreeD = false;
+    await heightsVm.FlushSessionAsync();
+    var restoredHeightsVm = new MainViewModel();
+    await restoredHeightsVm.StartSessionAsync(heightsDir);
+    Check(!restoredHeightsVm.IsThreeD && restoredHeightsVm.SceneLength == 12600,
+        "restores 2D mode and scene length");
+    restoredHeightsVm.IsThreeD = true;
+    Check(restoredHeightsVm.SceneHeight == 46 && restoredHeightsVm.KiiHeight == 28 &&
+        restoredHeightsVm.ObstacleMinHeight == 5 && restoredHeightsVm.ObstacleMaxHeight == 35,
+        "restores 3D heights after closing in 2D mode");
+
+    // Switching 3D -> 2D before the debounce flush must also preserve heights.
+    var fastDir = Path.Combine(temp, "session-heights-fast");
+    var fastVm = new MainViewModel();
+    await fastVm.StartSessionAsync(fastDir);
+    fastVm.IsThreeD = true;
+    fastVm.SceneHeight = 48;
+    fastVm.KiiHeight = 26;
+    fastVm.IsThreeD = false;
+    await fastVm.FlushSessionAsync();
+    var restoredFastVm = new MainViewModel();
+    await restoredFastVm.StartSessionAsync(fastDir);
+    restoredFastVm.IsThreeD = true;
+    Check(restoredFastVm.SceneHeight == 48 && restoredFastVm.KiiHeight == 26,
+        "restores 3D heights when switching to 2D before flushing");
 }
 
 void CheckScale()
