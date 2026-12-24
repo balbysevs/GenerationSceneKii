@@ -329,9 +329,15 @@
                             <Border Width="12" Height="12" Background="{DynamicResource SceneObstacleBrush}" IsVisible="{Binding !#SceneViewport.OnlyKii}" Margin="8,0,0,0"
                                     VerticalAlignment="Center" />
                             <TextBlock Text="Помехи" FontSize="12" IsVisible="{Binding !#SceneViewport.OnlyKii}" />
-                            <Border Width="12" Height="12" Background="#5031B783" Margin="8,0,0,0"
-                                    IsVisible="{Binding RadarPlacement.HasResult}" VerticalAlignment="Center" />
-                            <TextBlock Text="{Binding #SceneViewport.CoverageLabel}" FontSize="12" IsVisible="{Binding RadarPlacement.HasResult}" />
+							<StackPanel Orientation="Horizontal" Spacing="8"
+                                     IsVisible="{Binding !#SceneViewport.OnlyKii}">
+								<StackPanel Orientation="Horizontal" Spacing="8"
+											IsVisible="{Binding RadarPlacement.HasResult}">
+									<Border Width="12" Height="12" Background="#5031B783" Margin="8,0,0,0"
+											VerticalAlignment="Center" />
+									<TextBlock Text="{Binding #SceneViewport.CoverageLabel}" FontSize="12" />
+								</StackPanel>
+							</StackPanel>
                             <Border Width="10" Height="10" CornerRadius="5" Background="#9C5316" Margin="8,0,0,0"
                                     IsVisible="{Binding RadarPlacement.HasResult}" VerticalAlignment="Center" />
                             <TextBlock Text="Радар" FontSize="12" IsVisible="{Binding RadarPlacement.HasResult}" />
