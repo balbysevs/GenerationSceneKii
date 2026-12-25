@@ -23,7 +23,9 @@ public partial class MainViewModel
     internal static string DataFolder => Path.Combine(Environment.GetFolderPath(
         Environment.SpecialFolder.LocalApplicationData), "SceneGeneratorKii");
 
-    private sealed record Preferences(GenerationSettings? Generator, string? Solver, bool Dark, int Index);
+    private sealed record ThreeDHeights(decimal? Scene, decimal? Kii, decimal? ObstacleMin, decimal? ObstacleMax);
+    private sealed record Preferences(GenerationSettings? Generator, string? Solver, bool Dark, int Index,
+        ThreeDHeights? Heights = null);
     private sealed record Entry(Scene Scene, SceneSourceDto Source, string? Original);
     private string? _sessionFolder;
     private Preferences? _preferences;
@@ -43,9 +45,20 @@ public partial class MainViewModel
             try
             {
                 _preferences = JsonSerializer.Deserialize<Preferences>(await File.ReadAllTextAsync(prefs));
-                if (_preferences?.Generator is { } generator) ApplySettings(generator);
-                if (_preferences?.Solver is { } solver) RadarPlacement.RestoreSettings(solver);
-                if (_preferences != null && Application.Current is { } app)
+                    if (_preferences?.Generator is { } generator) ApplySettings(generator);
+                    if (!IsThreeD && _preferences?.Heights is { } heights)
+                    {
+                        if (heights.Scene is > 0) SceneHeight = heights.Scene;
+                        if (heights.Kii is > 0) KiiHeight = heights.Kii;
+                        if (heights.ObstacleMin is { } minHeight && heights.ObstacleMax is { } maxHeight
+                            && minHeight > 0 && minHeight <= maxHeight)
+                        {
+                            ObstacleMinHeight = minHeight;
+                            ObstacleMaxHeight = maxHeight;
+                        }
+                    }
+                    if (_preferences?.Solver is { } solver) RadarPlacement.RestoreSettings(solver);
+                    if (_preferences != null && Application.Current is { } app)
                 {
                     IsDarkTheme = _preferences.Dark;
                     app.RequestedThemeVariant = IsDarkTheme ? ThemeVariant.Dark : ThemeVariant.Light;
@@ -116,18 +129,30 @@ public partial class MainViewModel
         _delay?.Cancel();
         if (_sessionFolder is not { } folder) return Task.CompletedTask;
         var settings = _preferences?.Generator;
+        var heights = _preferences?.Heights;
         string? solver = _preferences?.Solver;
         try
         {
             var current = CreateSettings();
-            if (new GenerationSettingsValidator().Validate(current).Count == 0) settings = current;
+            if (new GenerationSettingsValidator().Validate(current).Count == 0)
+            {
+                settings = current;
+                if (IsThreeD)
+                    heights = new ThreeDHeights(SceneHeight, KiiHeight, ObstacleMinHeight, ObstacleMaxHeight);
+            }
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or OverflowException) { }
+        if (!IsThreeD && SceneHeight is > 0 && KiiHeight is > 0
+            && ObstacleMinHeight is { } minH && ObstacleMaxHeight is { } maxH
+            && minH > 0 && minH <= maxH)
+        {
+            heights = new ThreeDHeights(SceneHeight, KiiHeight, minH, maxH);
+        }
         try { solver = RadarPlacement.CaptureSettings(); }
         catch (Exception ex) when (ex is ArgumentException or FormatException or OverflowException) { }
         var list = Scenes;
         var prefs = _preferences = new Preferences(settings, solver, IsDarkTheme,
-            SelectedScene == null ? 0 : list.TakeWhile(s => s != SelectedScene).Count());
+            SelectedScene == null ? 0 : list.TakeWhile(s => s != SelectedScene).Count(), heights);
         // Снимок ссылок делается в UI. Сжатие и запись больших сцен выполняются по очереди в фоне.
         var entries = list.Select(s => new Entry(s, GetSceneSource(s), _sceneDocuments.GetValueOrDefault(s)?.Json)).ToArray();
         return _writer = _writer.ContinueWith(_ =>

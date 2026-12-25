@@ -117,11 +117,12 @@
                                     <Border Height="1" Background="{DynamicResource PanelBorder}" Margin="0,8"/>
                                     <TextBlock Text="Помехи" FontSize="16" FontWeight="SemiBold"/>
                                     <TextBlock Text="Количество"/>
-                                    <NumericUpDown Value="{Binding ObstacleCount, Mode=TwoWay}"
+									<NumericUpDown Value="{Binding ObstacleCount, Mode=TwoWay}"
                                                    Minimum="0"
                                                    Maximum="2147483647"
                                                    Increment="1"
-                                                   FormatString="0" />
+                                                   FormatString="0"
+                                                   ParsingNumberStyle="Integer" />
                                     <TextBlock Text="Размеры помех, м"/>
                                     <Grid ColumnDefinitions="Auto,*,*"
                                           RowDefinitions="Auto,Auto,Auto,Auto"
@@ -206,14 +207,16 @@
                                                    Minimum="1"
                                                    Maximum="5000"
                                                    Increment="1"
-                                                   FormatString="0" />
+                                                   FormatString="0"
+												   ParsingNumberStyle="Integer" />
                                     <TextBlock Text="Seed"/>
                                     <NumericUpDown Value="{Binding Seed, Mode=TwoWay}"
                                                    ShowButtonSpinner="False"
                                                    Minimum="-2147483648"
                                                    Maximum="2147483647"
                                                    Increment="1"
-                                                   FormatString="0" />
+                                                   FormatString="0"
+												   ParsingNumberStyle="Integer" />
                                     <TextBlock Text="Оставьте Seed пустым для случайной генерации."
                                                Foreground="{DynamicResource TextSecondary}"
                                                FontSize="12"
