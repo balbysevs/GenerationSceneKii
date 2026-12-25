@@ -264,12 +264,19 @@ public partial class OsmImportViewModel : ViewModelBase
             StatusText = $"Загружено за {_loadSeconds:0.00} с. Отметьте хотя бы одно здание галочкой «КИИ». Изменения центра и размеров применяются при следующей загрузке.";
             RefreshArea();
         }
-        catch (OperationCanceledException) { StatusText = "Загрузка отменена. Прежний результат сохранён."; }
+        catch (OperationCanceledException)
+        {
+            StatusText = _document is null
+                ? "Загрузка отменена."
+                : "Загрузка отменена. Прежний результат сохранён.";
+        }
         catch (Exception error) when (error is ArgumentException or FormatException or JsonException or IOException or
             UnauthorizedAccessException or HttpRequestException or InvalidOperationException)
         {
             ErrorMessage = error.Message;
-            StatusText = "Импорт не выполнен. Прежний результат сохранён.";
+            StatusText = _document is null
+                ? "Импорт не выполнен."
+                : "Импорт не выполнен. Прежний результат сохранён.";
         }
         finally
         {
