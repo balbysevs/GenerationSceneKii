@@ -159,6 +159,12 @@ async Task RunViewModelChecks()
 {
  string example = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"../../../../../../docs/examples/territory-demo.osm-project.json"));
  var model = new OsmImportViewModel(new SlowProvider(), () => Task.FromResult<string?>(example));
+ // Issue #12: do not mention a previous result before the first successful OSM load.
+ var emptyOsm = new OsmImportViewModel(new SlowProvider(), () => Task.FromResult<string?>(null));
+ emptyOsm.LatitudeText = "abc";
+ await emptyOsm.LoadOnlineCommand.ExecuteAsync(null);
+ Check(emptyOsm.HasErrors && emptyOsm.StatusText == "Импорт не выполнен.",
+     "first failed OSM load does not report preserving a previous result: " + emptyOsm.StatusText);
  ISceneSource? result = null;
  int delivered = 0;
  model.SceneReady += source => { result = source; delivered++; };
