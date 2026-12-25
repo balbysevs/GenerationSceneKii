@@ -261,6 +261,7 @@ async Task CheckSession()
  Check(File.Exists(picker.Path) && vm.ExportFolder == temp, "native picker path used for scene");
  await vm.RadarPlacement.CalculateCommand.ExecuteAsync(null);
  Check(vm.RadarPlacement.SpatialPlacement?.Result.Scene.Roofs.Count == 2, "OSM roofs in 3D demo: " + vm.RadarPlacement.Error);
+ Check(vm.StatusText == "Расчёт завершён.", "solver completion updates main status bar: " + vm.StatusText);
  picker.Path = Path.Combine(temp, "Результат расчёта.json");
  await vm.RadarPlacement.SaveCommand.ExecuteAsync(null);
  Check(File.Exists(picker.Path), "native picker path used for result: " + vm.RadarPlacement.Error);
