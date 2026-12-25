@@ -201,6 +201,14 @@ public partial class MainViewModel : ViewModelBase
             placementService ?? new ScenePlacementService(new RadarPlacementSolver2D(), new RadarPlacementSolver3D()), outputFolderPicker,
             solverSettingsPicker ?? settingsFilePicker, confirmationService, GetPlacementSource);
         RadarPlacement.Exported += folder => ExportFolder = folder;
+        RadarPlacement.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != nameof(ScenePlacementViewModel.Status)) return;
+            if (!string.IsNullOrEmpty(RadarPlacement.Status))
+                StatusText = RadarPlacement.Status;
+            else if (RadarPlacement.HasError)
+                StatusText = "Расчёт не выполнен.";
+        };
         IsDarkTheme = Application.Current?.ActualThemeVariant == ThemeVariant.Dark;
     }
 
