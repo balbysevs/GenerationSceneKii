@@ -50,7 +50,8 @@ internal sealed class Scene3DRenderer : IDisposable
         SpatialBlindZones? blindZones = null, double? sliceElevation = null, bool interacting = false)
     {
         bool moving = interacting && !onlyKii && (scene.Objects.Count >= LargeSceneCount ||
-            (surface?.Triangles.Length ?? 0) + (shadows?.Triangles.Length ?? 0) >= 20_000);
+            (surface?.Triangles.Length ?? 0) + (shadows?.Triangles.Length ?? 0) >= 20_000 ||
+            (blindZones is not null && (shadows is not null || sliceElevation.HasValue)));
         if (_moving == moving && _onlyKii == onlyKii && ReferenceEquals(scene, _scene) && scene.Objects.Count == _objectCount &&
             projection == _projection && kiiColor == _kiiColor && obstacleColor == _obstacleColor &&
             ReferenceEquals(blindZones, _blindZones) && sliceElevation == _sliceElevation &&
@@ -116,13 +117,14 @@ internal sealed class Scene3DRenderer : IDisposable
         }
         if (surface is not null) DrawSurface(surface, _coverageLayer);
         if (shadows is not null) DrawSurface(shadows, _shadowLayer);
-        if (blindZones is not null && (shadows is not null || sliceElevation.HasValue))
-            ApplyBlindZones(blindZones, sliceElevation);
+        // Во время движения камеры пропускаем попиксельное уточнение теней; точный кадр строится после отпускания.
+        if (blindZones is not null && ((shadows is not null && !moving) || sliceElevation.HasValue))
+            ApplyBlindZones(blindZones, sliceElevation, checkVolume: !moving);
         _dirty = true;
     }
 
     // В просвете передней грани за ней может быть виден другой участок общей тени.
-    private void ApplyBlindZones(SpatialBlindZones zones, double? sliceElevation)
+    private void ApplyBlindZones(SpatialBlindZones zones, double? sliceElevation, bool checkVolume = true)
     {
         int sliceColor = Pack(Color.FromArgb(191, 206, 121, 71), 1);
         var limits = new ParallelOptions { MaxDegreeOfParallelism = Math.Min(4, Environment.ProcessorCount) };
@@ -133,7 +135,7 @@ internal sealed class Scene3DRenderer : IDisposable
             for (int x = 0; x < _width; x++)
             {
                 int index = y * _width + x;
-                bool volume = _shadowSurface is not null && _shadowLayer.Colors[index] != 0;
+                bool volume = checkVolume && _shadowSurface is not null && _shadowLayer.Colors[index] != 0;
                 bool slice = sliceElevation.HasValue && planeDepth >= _depth[index];
                 if (!volume && !slice) continue;
                 var screen = new Point(_projection.Plot.X + (x + .5) / _scaleX, screenY);
@@ -328,7 +330,8 @@ internal sealed class Scene3DRenderer : IDisposable
     /// <summary>Проецирует треугольники слоя и вычисляет освещение по нормалям вершин.</summary>
     private void DrawSurface(SpatialCoverageSurface surface, SurfaceLayer layer)
     {
-        layer.Reset(_width * _height, layer.IsShadow && _blindZones is not null);
+        // BackDepth нужен только для FindBlindDepth, который пропускается в режиме moving.
+        layer.Reset(_width * _height, layer.IsShadow && _blindZones is not null && !_moving);
         var eye = new Vector3((float)_projection.DepthX, (float)_projection.DepthY, (float)_projection.DepthZ);
         var up = new Vector3((float)_projection.UpX, (float)_projection.UpY, (float)_projection.UpZ);
         var right = new Vector3((float)_projection.RightX, (float)_projection.RightY, 0);
