@@ -18,6 +18,7 @@ internal sealed class Scene3DRenderer : IDisposable
 {
     private const int LargeSceneCount = 500;
     private const double MotionMarkerSize = 6;
+    private static readonly ParallelOptions ParallelLimits = new(){ MaxDegreeOfParallelism = Math.Min(4, Environment.ProcessorCount) };
     private Scene? _scene;
     private SceneProjection3D _projection;
     private Color _kiiColor, _obstacleColor;
@@ -127,8 +128,7 @@ internal sealed class Scene3DRenderer : IDisposable
     private void ApplyBlindZones(SpatialBlindZones zones, double? sliceElevation, bool checkVolume = true)
     {
         int sliceColor = Pack(Color.FromArgb(191, 206, 121, 71), 1);
-        var limits = new ParallelOptions { MaxDegreeOfParallelism = Math.Min(4, Environment.ProcessorCount) };
-        Parallel.For(0, _height, limits, y =>
+        Parallel.For(0, _height, ParallelLimits, y =>
         {
             double screenY = _projection.Plot.Y + (y + .5) / _scaleY;
             double planeDepth = sliceElevation is double z ? _projection.DepthOnHorizontalPlane(screenY, z) : 0;
@@ -338,20 +338,26 @@ internal sealed class Scene3DRenderer : IDisposable
         var light = Vector3.Normalize(.55f * eye + .72f * up - .32f * right);
         if (_surfaceVertices.Length < surface.Vertices.Length) _surfaceVertices = new Vertex[surface.Vertices.Length];
         var vertices = _surfaceVertices;
-        for (int index = 0; index < surface.Vertices.Length; index++)
+        var origin = surface.Origin;
+        var verticalScale = (float)_projection.VerticalScale;
+        void TransformVertex(int index)
         {
             var position = surface.Vertices[index];
             var normal = surface.Normals[index];
-            normal.Z /= (float)_projection.VerticalScale;
+            normal.Z /= verticalScale;
             normal = Vector3.Normalize(normal);
-            double x = surface.Origin.X + position.X;
-            double y = surface.Origin.Y + position.Y;
-            double z = surface.Origin.Z + position.Z;
+            double x = origin.X + position.X;
+            double y = origin.Y + position.Y;
+            double z = origin.Z + position.Z;
             Point screen = _projection.ToScreen(x, y, z);
             vertices[index] = new Vertex((screen.X - _projection.Plot.X) * _scaleX,
                 (screen.Y - _projection.Plot.Y) * _scaleY, _projection.Depth(x, y, z),
                 Math.Max(0, Vector3.Dot(normal, light)), 1 - Math.Abs(Vector3.Dot(normal, eye)));
         }
+        if (surface.Vertices.Length >= 50_000)
+            Parallel.For(0, surface.Vertices.Length, ParallelLimits, TransformVertex);
+        else
+            for (int index = 0; index < surface.Vertices.Length; index++) TransformVertex(index);
         foreach (var (a, b, c) in surface.Triangles)
             DrawTriangle(vertices[a], vertices[b], vertices[c], owner: -1, color: 0, layer: layer);
     }
@@ -478,12 +484,23 @@ internal sealed class Scene3DRenderer : IDisposable
         layer.Depth[index] = (float)depth;
         light = Math.Clamp(light, 0, 1);
         rim = Math.Clamp(rim, 0, 1);
-        Color color = layer.IsShadow
-            ? Color.FromArgb((byte)(155 + 43 * rim * rim), (byte)(126 + 111 * light),
-                (byte)(57 + 101 * light), (byte)(32 + 49 * light))
-            : Color.FromArgb((byte)(61 + 52 * rim * rim), (byte)(19 + 104 * light),
-                (byte)(104 + 107 * light), (byte)(129 + 99 * light));
-        layer.Colors[index] = Pack(color, 1);
+        // light и rim уже зажаты в [0, 1], поэтому пакуем premultiplied ARGB напрямую без Color.FromArgb и Math.Clamp.
+        uint a, r, g, b;
+        if (layer.IsShadow)
+        {
+            a = (uint)(155 + 43 * rim * rim);
+            r = (uint)(126 + 111 * light) * a / 255;
+            g = (uint)(57 + 101 * light) * a / 255;
+            b = (uint)(32 + 49 * light) * a / 255;
+        }
+        else
+        {
+            a = (uint)(61 + 52 * rim * rim);
+            r = (uint)(19 + 104 * light) * a / 255;
+            g = (uint)(104 + 107 * light) * a / 255;
+            b = (uint)(129 + 99 * light) * a / 255;
+        }
+        layer.Colors[index] = unchecked((int)((a << 24) | (r << 16) | (g << 8) | b));
     }
 
     private static int Blend(int background, int foreground)

@@ -49,15 +49,22 @@ internal sealed class SpatialBlindZones
 
     internal bool IsBlind(Point3D point)
     {
-        if (!_result.Scene.IsObservable(point)) return false;
         bool inRange = false;
         var radars = _result.Radars;
         for (int i = 0; i < radars.Count; i++)
         {
             var radar = radars[i];
-            if (point.DistanceTo(radar.Position) > radar.Radius) continue;
-            inRange = true;
-            if (Visibility3D.CanObserve(_result.Scene, radar.Position, point, radar.Radius)) return false;
+            var pos = radar.Position;
+            // Сначала отсекаем по квадрату расстояния без Sqrt, чтобы не обходить дерево зданий вне радиуса.
+            double dx = point.X - pos.X, dy = point.Y - pos.Y, dz = point.Z - pos.Z;
+            if (dx * dx + dy * dy + dz * dz > radar.Radius * radar.Radius) continue;
+            if (!inRange)
+            {
+                inRange = true;
+                if (!_result.Scene.IsObservable(point)) return false;
+            }
+            // Цель уже проверена на свободное пространство и дальность, проверяем только луч.
+            if (Visibility3D.HasLineOfSight(_result.Scene, pos, point)) return false;
         }
         return inRange;
     }
