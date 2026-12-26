@@ -19,7 +19,14 @@ public static class Visibility3D
         if (radar.DistanceTo(target) > radius) return false;
         return !scene.Index.Blocks(radar, target);
     }
-
+    /// <summary>Проверяет прямую видимость для уже проверенной свободной цели в пределах радиуса.</summary>
+    public static bool HasLineOfSight(Scene3D scene, Point3D radar, Point3D target)
+    {
+        ArgumentNullException.ThrowIfNull(scene);
+        ArgumentNullException.ThrowIfNull(radar);
+        ArgumentNullException.ThrowIfNull(target);
+        return !scene.Index.Blocks(radar, target);
+    }
     /// <summary>Пересекает интервал отрезка с тремя полосами здания. Касание после начала закрывает луч.</summary>
     public static bool BlocksSegment(Building3D building, Point3D start, Point3D end)
     {
